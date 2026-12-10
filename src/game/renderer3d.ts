@@ -705,7 +705,7 @@ export class ThreeRenderer25D {
           vis.group.visible = true;
           const x3 = toX3(pos.x);
           const z3 = toZ3(pos.y);
-          vis.group.position.set(x3, 0.08, z3);
+          vis.group.position.set(x3, 0.04, z3);
           const s = u.kind === 'knight' ? 2.3 : 1.95;
           vis.plane.scale.set(s, s, 1);
           vis.aura.visible = u.major >= 2;
@@ -780,11 +780,11 @@ export class ThreeRenderer25D {
           this.combatVisuals.set(u.id, vis);
         }
         vis.group.visible = true;
-        const hop = Math.abs(Math.sin(u.walkPhase)) * 0.22;
+        const hop = Math.abs(Math.sin(u.walkPhase)) * 0.08;
         const lungeX = (u.team === 'mushroom' ? 1 : -1) * u.lunge * 0.24;
         const x3 = toX3(u.x) + lungeX;
         const z3 = toZ3(u.y);
-        vis.group.position.set(x3, hop, z3);
+        vis.group.position.set(x3, 0.02 + hop, z3);
 
         const s =
           u.kind === 'spiky_boss'
