@@ -53,14 +53,19 @@ export function renderGameFrame(
 
   // Inner-castle courtyard stone floor (left of castle wall)
   const minWorldX = camera.getMinWorldX(prep.save.batches.length);
+  const maxRows = Math.max(5, ...prep.save.batches.map((b) => b.rows));
+  const centerY = (PLAY_TOP_Y + PLAY_BOTTOM_Y) * 0.5;
+  const courtyardHalfH = Math.max((PLAY_BOTTOM_Y - PLAY_TOP_Y) * 0.5 + 26, maxRows * 20 + 26);
+  const courtyardTopY = centerY - courtyardHalfH;
+  const courtyardHeight = courtyardHalfH * 2;
   ctx.fillStyle = '#475569';
-  ctx.fillRect(minWorldX, PLAY_TOP_Y - 26, CASTLE_WALL_X - minWorldX, PLAY_BOTTOM_Y - PLAY_TOP_Y + 52);
+  ctx.fillRect(minWorldX, courtyardTopY, CASTLE_WALL_X - minWorldX, courtyardHeight);
   ctx.strokeStyle = 'rgba(255,255,255,0.08)';
   ctx.lineWidth = 2;
   for (let gx = Math.floor(minWorldX / 40) * 40; gx < CASTLE_WALL_X; gx += 40) {
     ctx.beginPath();
-    ctx.moveTo(gx, PLAY_TOP_Y - 26);
-    ctx.lineTo(gx, PLAY_BOTTOM_Y + 26);
+    ctx.moveTo(gx, courtyardTopY);
+    ctx.lineTo(gx, courtyardTopY + courtyardHeight);
     ctx.stroke();
   }
 

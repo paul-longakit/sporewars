@@ -154,6 +154,9 @@ export class ThreeRenderer25D {
   private readonly worldGroup = new THREE.Group();
   private readonly kenneyModels = new Map<string, THREE.Object3D>();
   private builtBatchCount = 0;
+  private builtMaxRows = 0;
+  private currentNorthZ = -9.6;
+  private currentArmTiles = 2;
 
   private readonly prepGridGroup = new THREE.Group();
   private readonly slotMeshes = new Map<string, THREE.Mesh>();
@@ -315,11 +318,15 @@ export class ThreeRenderer25D {
       })
     );
 
-    this.rebuildKenneyWorld(Math.max(1, this.builtBatchCount || 1));
+    this.rebuildKenneyWorld(
+      Math.max(1, this.builtBatchCount || 1),
+      Math.max(5, this.builtMaxRows || 5)
+    );
   }
 
-  private rebuildKenneyWorld(batchCount: number): void {
+  private rebuildKenneyWorld(batchCount: number, maxRows: number): void {
     this.builtBatchCount = batchCount;
+    this.builtMaxRows = maxRows;
     while (this.worldGroup.children.length > 0) {
       this.worldGroup.remove(this.worldGroup.children[0]);
     }
@@ -328,6 +335,13 @@ export class ThreeRenderer25D {
     if (models.size === 0) return;
 
     const cx = 4.8; // East front rampart X
+    const slotHalfZ = maxRows * 0.8; // cellH (40) * SCALE (0.04) * 0.5 = 0.8 per row
+    const armTiles = Math.max(2, Math.ceil((slotHalfZ + 0.8) / TILE - 0.5));
+    const northZ = -(armTiles + 1) * TILE;
+    const southOuterZ = (armTiles + 0.5) * TILE;
+    this.currentNorthZ = northZ;
+    this.currentArmTiles = armTiles;
+
     const leftmostWorldX = -40 - batchCount * 436;
     const minCastleX = Math.min(
       cx - 8 * TILE,
@@ -335,13 +349,15 @@ export class ThreeRenderer25D {
     );
     const minTileIdx = Math.floor(minCastleX / TILE) - 10;
     const maxTileIdx = 38;
+    const minGroundIz = Math.min(-22, Math.floor(northZ / TILE) - 16);
+    const maxGroundIz = Math.max(10, armTiles + 8);
 
     // 1. Instanced Kenney green ground tiles (deep north & wide east/west)
     const groundModel = models.get('ground');
     if (groundModel) {
       const groundMatrices: THREE.Matrix4[] = [];
       for (let ix = minTileIdx; ix <= maxTileIdx; ix++) {
-        for (let iz = -22; iz <= 10; iz++) {
+        for (let iz = minGroundIz; iz <= maxGroundIz; iz++) {
           groundMatrices.push(makeTransform(ix * TILE, 0, iz * TILE, 0, TILE, 1, TILE));
         }
       }
@@ -356,12 +372,15 @@ export class ThreeRenderer25D {
     const hillModel = models.get('ground-hills');
     if (hillModel) {
       const hillMatrices: THREE.Matrix4[] = [];
+      const hillNorth1Z = northZ - 6.4;
+      const hillNorth2Z = northZ - 13.44;
+      const hillSouthZ = Math.max(5.2 * TILE, southOuterZ + 8.64);
       for (let ix = minTileIdx; ix <= maxTileIdx; ix += 2) {
         const yaw = ((Math.abs(ix) * 7) % 4) * (Math.PI / 2);
-        hillMatrices.push(makeTransform(ix * TILE, 0.01, -5.0 * TILE, yaw, TILE, TILE * 0.9, TILE));
-        hillMatrices.push(makeTransform((ix + 1) * TILE, 0.01, -7.2 * TILE, yaw + Math.PI / 2, TILE, TILE * 1.1, TILE));
+        hillMatrices.push(makeTransform(ix * TILE, 0.01, hillNorth1Z, yaw, TILE, TILE * 0.9, TILE));
+        hillMatrices.push(makeTransform((ix + 1) * TILE, 0.01, hillNorth2Z, yaw + Math.PI / 2, TILE, TILE * 1.1, TILE));
         if (ix % 4 === 0) {
-          hillMatrices.push(makeTransform(ix * TILE, 0.01, 5.2 * TILE, yaw, TILE, TILE * 0.7, TILE));
+          hillMatrices.push(makeTransform(ix * TILE, 0.01, hillSouthZ, yaw, TILE, TILE * 0.7, TILE));
         }
       }
       this.addInstancedGLB(hillModel, hillMatrices, {
@@ -371,15 +390,18 @@ export class ThreeRenderer25D {
       });
     }
 
-    // 3. Courtyard stone slab strictly INSIDE castle (never leaks east past cx)
+    // 3. Courtyard stone slab strictly INSIDE castle (never leaks east past cx or under walls)
     const courtLeft = minCastleX + TILE * 0.5;
     const courtRight = cx - TILE * 0.5;
     const courtWidth = Math.max(TILE * 4, courtRight - courtLeft);
+    const courtTop = northZ + TILE * 0.4;
+    const courtBottom = southOuterZ;
+    const courtDepth = courtBottom - courtTop;
     const court = new THREE.Mesh(
-      new THREE.BoxGeometry(courtWidth, 0.08, 16.4),
+      new THREE.BoxGeometry(courtWidth, 0.08, courtDepth),
       new THREE.MeshLambertMaterial({ color: 0x475569 })
     );
-    court.position.set((courtLeft + courtRight) * 0.5, 0.03, -0.2);
+    court.position.set((courtLeft + courtRight) * 0.5, 0.03, (courtTop + courtBottom) * 0.5);
     court.receiveShadow = true;
     this.worldGroup.add(court);
 
@@ -405,25 +427,26 @@ export class ThreeRenderer25D {
     const tRoofMatrices: THREE.Matrix4[] = [];
 
     // East front rampart (north & south of central archway)
-    for (const z of [-6.4, -3.2, 3.2, 6.4]) {
-      wallMatrices.push(makeTransform(cx, 0, z, Math.PI / 2, TILE));
+    for (let k = 1; k <= armTiles; k++) {
+      wallMatrices.push(makeTransform(cx, 0, -k * TILE, 0, TILE));
+      wallMatrices.push(makeTransform(cx, 0, k * TILE, 0, TILE));
     }
 
     // NE Corner Blue-Roofed Tower
-    tBaseMatrices.push(makeTransform(cx, 0, -9.6, Math.PI / 2, TILE));
-    tMidMatrices.push(makeTransform(cx, TILE, -9.6, Math.PI / 2, TILE));
-    tRoofMatrices.push(makeTransform(cx, TILE * 2, -9.6, Math.PI / 2, TILE));
+    tBaseMatrices.push(makeTransform(cx, 0, northZ, Math.PI / 2, TILE));
+    tMidMatrices.push(makeTransform(cx, TILE, northZ, Math.PI / 2, TILE));
+    tRoofMatrices.push(makeTransform(cx, TILE * 2, northZ, Math.PI / 2, TILE));
 
     // Infinitely expanding North wall & periodic North towers leftward
     const stepsLeft = Math.max(6, Math.round((cx - minCastleX) / TILE));
     for (let k = 1; k <= stepsLeft; k++) {
       const tx = cx - k * TILE;
       if (k % 5 === 0 || k === stepsLeft) {
-        tBaseMatrices.push(makeTransform(tx, 0, -9.6, 0, TILE));
-        tMidMatrices.push(makeTransform(tx, TILE, -9.6, 0, TILE));
-        tRoofMatrices.push(makeTransform(tx, TILE * 2, -9.6, 0, TILE));
+        tBaseMatrices.push(makeTransform(tx, 0, northZ, 0, TILE));
+        tMidMatrices.push(makeTransform(tx, TILE, northZ, 0, TILE));
+        tRoofMatrices.push(makeTransform(tx, TILE * 2, northZ, 0, TILE));
       } else {
-        wallMatrices.push(makeTransform(tx, 0, -9.6, 0, TILE));
+        wallMatrices.push(makeTransform(tx, 0, northZ, Math.PI / 2, TILE));
       }
     }
 
@@ -446,29 +469,30 @@ export class ThreeRenderer25D {
     if (banner) {
       this.placeSingleGLB(banner, cx + TILE * 0.52, TILE * 0.22, -1.45, 0, TILE * 0.42, false);
       this.placeSingleGLB(banner, cx + TILE * 0.52, TILE * 0.22, 1.45, 0, TILE * 0.42, false);
-      this.placeSingleGLB(banner, cx + TILE * 0.52, TILE * 1.08, -9.6, 0, TILE * 0.45, false);
+      this.placeSingleGLB(banner, cx + TILE * 0.52, TILE * 1.08, northZ, 0, TILE * 0.45, false);
     }
 
     const pennant = models.get('flag-pennant');
     if (pennant) {
-      this.placeSingleGLB(pennant, cx, TILE * 1.31, -4.8, 0, TILE * 0.65, false);
-      this.placeSingleGLB(pennant, cx, TILE * 1.31, 4.8, 0, TILE * 0.65, false);
+      const pennantZ = armTiles * TILE * 0.75;
+      this.placeSingleGLB(pennant, cx, TILE * 1.31, -pennantZ, 0, TILE * 0.65, false);
+      this.placeSingleGLB(pennant, cx, TILE * 1.31, pennantZ, 0, TILE * 0.65, false);
     }
 
     const stairs = models.get('wall-narrow-stairs');
-    if (stairs) this.placeSingleGLB(stairs, cx - TILE, 0, -6.4, Math.PI / 2, TILE * 0.95, true);
+    if (stairs) this.placeSingleGLB(stairs, cx - TILE, 0, northZ + TILE, Math.PI / 2, TILE * 0.95, true);
 
     const ballista = models.get('siege-ballista');
-    if (ballista) this.placeSingleGLB(ballista, cx + 3.8, 0.55, -12.0, Math.PI / 2, TILE * 0.85, true);
+    if (ballista) this.placeSingleGLB(ballista, cx + 3.8, 0.55, northZ - 2.4, Math.PI / 2, TILE * 0.85, true);
     const catapult = models.get('siege-catapult');
-    if (catapult) this.placeSingleGLB(catapult, cx + 7.6, 0.55, -12.4, Math.PI / 2, TILE * 0.85, true);
+    if (catapult) this.placeSingleGLB(catapult, cx + 7.6, 0.55, northZ - 2.8, Math.PI / 2, TILE * 0.85, true);
 
     // 5. Dense Multi-Row Northern Forest (zero blue sky visible at top!)
     const treeLarge = models.get('tree-large');
     const treeSmall = models.get('tree-small');
     const largeTreeM: THREE.Matrix4[] = [];
     const smallTreeM: THREE.Matrix4[] = [];
-    const forestRows = [-13.2, -17.5, -23.0, -30.5, -40.0];
+    const forestRows = [-3.6, -7.9, -13.4, -20.9, -30.4].map((d) => northZ + d);
     const minForestX = minTileIdx * TILE;
     const maxForestX = maxTileIdx * TILE;
 
@@ -494,7 +518,7 @@ export class ThreeRenderer25D {
     if (rocksLarge) {
       const m: THREE.Matrix4[] = [];
       for (let x = minForestX + 8; x <= maxForestX - 8; x += 14) {
-        m.push(makeTransform(x + 1.5, 0, -11.8, x * 0.4, TILE * 0.95));
+        m.push(makeTransform(x + 1.5, 0, northZ - 2.2, x * 0.4, TILE * 0.95));
       }
       this.addInstancedGLB(rocksLarge, m, { castShadow: false, receiveShadow: true });
     }
@@ -502,7 +526,7 @@ export class ThreeRenderer25D {
     if (rocksSmall) {
       const m: THREE.Matrix4[] = [];
       for (let x = 10; x <= maxForestX - 10; x += 13) {
-        m.push(makeTransform(x, 0, 12.6, x * 0.9, TILE * 0.85));
+        m.push(makeTransform(x, 0, southOuterZ + 4.6, x * 0.9, TILE * 0.85));
       }
       this.addInstancedGLB(rocksSmall, m, { castShadow: false, receiveShadow: true });
     }
@@ -652,8 +676,12 @@ export class ThreeRenderer25D {
     this.lastFrameTime = now;
     this.smoothFps = this.smoothFps * 0.9 + (1 / frameDt) * 0.1;
 
-    if (this.kenneyModels.size > 0 && prep.save.batches.length !== this.builtBatchCount) {
-      this.rebuildKenneyWorld(prep.save.batches.length);
+    const maxRows = Math.max(5, ...prep.save.batches.map((b) => b.rows));
+    if (
+      this.kenneyModels.size > 0 &&
+      (prep.save.batches.length !== this.builtBatchCount || maxRows !== this.builtMaxRows)
+    ) {
+      this.rebuildKenneyWorld(prep.save.batches.length, maxRows);
     }
 
     const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
@@ -743,22 +771,27 @@ export class ThreeRenderer25D {
       }
     };
 
+    const northTowerWorldY = CENTER_WORLD_Y + this.currentNorthZ / SCALE;
     if (isPrep) {
       const waCount = prep.save.castleUpgrades.wallArchers;
+      const rampartSpanWorld = (this.currentArmTiles * TILE - 1.4) / SCALE;
       for (let i = 0; i < waCount; i++) {
-        const y = PLAY_TOP_Y + 95 + ((PLAY_BOTTOM_Y - PLAY_TOP_Y - 190) * (i + 0.5)) / Math.max(1, waCount);
+        const y =
+          CENTER_WORLD_Y -
+          rampartSpanWorld +
+          (2 * rampartSpanWorld * (i + 0.5)) / Math.max(1, waCount);
         drawDefender('wall_archer', CASTLE_WALL_X + 10, y, 4.1, 0);
       }
       const tmCount = prep.save.castleUpgrades.towerMages;
       for (let i = 0; i < tmCount; i++) {
-        drawDefender('tower_mage', CASTLE_WALL_X + 10 - i * 110, PLAY_TOP_Y + 10, 6.2, 0);
+        drawDefender('tower_mage', CASTLE_WALL_X + 10 - i * 110, northTowerWorldY, 6.2, 0);
       }
     } else {
       for (const d of world.defenders) {
         drawDefender(
           d.kind,
           d.x + 6,
-          d.y,
+          d.kind === 'tower_mage' ? northTowerWorldY : d.y,
           d.kind === 'wall_archer' ? 4.1 : 6.2,
           d.lunge
         );
