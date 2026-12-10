@@ -1,0 +1,234 @@
+import type { EnemyKind, UnitKind } from './types';
+
+export const WORLD_HEIGHT = 720;
+export const PLAY_TOP_Y = 120;
+export const PLAY_BOTTOM_Y = 620;
+export const CASTLE_WALL_X = 110;
+export const CASTLE_GATE_X = 165;
+export const BATTLEFIELD_MAX_X = 2250;
+export const FORTRESS_MAX_HP = 500;
+
+export const BASE_DEPLOY_INTERVAL = 10;
+export const DEPLOY_INTERVAL_REDUCTION_PER_LVL = 0.8;
+export const MIN_DEPLOY_INTERVAL = 4.0;
+
+export const MAX_BATCH_ROWS = 20;
+export const MAX_BATCH_COLS = 10;
+
+export interface UnitStats {
+  kind: UnitKind;
+  label: string;
+  cost: number;
+  hp: number;
+  dmg: number;
+  aps: number;
+  range: number;
+  speed: number;
+  radius: number;
+  armor: number;
+  armorPierce: number;
+  projectileSpeed?: number;
+  role: 'melee' | 'ranged';
+  shortDesc: string;
+}
+
+export const UNIT_STATS: Record<UnitKind, UnitStats> = {
+  swordsman: {
+    kind: 'swordsman',
+    label: 'Swordsman',
+    cost: 10,
+    hp: 60,
+    dmg: 12,
+    aps: 1.0,
+    range: 28,
+    speed: 78,
+    radius: 14,
+    armor: 0,
+    armorPierce: 1,
+    role: 'melee',
+    shortDesc: 'Cheap frontline. Even 1v1 vs Swarmer.',
+  },
+  archer: {
+    kind: 'archer',
+    label: 'Archer',
+    cost: 18,
+    hp: 36,
+    dmg: 62,
+    aps: 0.9,
+    range: 225,
+    speed: 72,
+    radius: 13,
+    armor: 0,
+    armorPierce: 1,
+    projectileSpeed: 920,
+    role: 'ranged',
+    shortDesc: '1-hits Swarmers. Outranges Acid Beetles.',
+  },
+  knight: {
+    kind: 'knight',
+    label: 'Knight',
+    cost: 45,
+    hp: 380,
+    dmg: 66,
+    aps: 1.05,
+    range: 34,
+    speed: 68,
+    radius: 17,
+    armor: 8,
+    armorPierce: 2.0,
+    role: 'melee',
+    shortDesc: '1-hits Swarmers (handles 10). Pierces Tanks.',
+  },
+};
+
+export interface EnemyStats {
+  kind: EnemyKind;
+  label: string;
+  coinDrop: number;
+  hp: number;
+  dmg: number;
+  aps: number;
+  range: number;
+  speed: number;
+  radius: number;
+  armor: number;
+  aoeRadius?: number;
+  projectileSpeed?: number;
+  thorns?: number;
+  role: 'melee' | 'ranged';
+  isLargeOnRadar: boolean;
+}
+
+export const ENEMY_STATS: Record<EnemyKind, EnemyStats> = {
+  swarmer: {
+    kind: 'swarmer',
+    label: 'Swarmer Beetle',
+    coinDrop: 4,
+    hp: 60,
+    dmg: 12,
+    aps: 1.0,
+    range: 26,
+    speed: 88,
+    radius: 13,
+    armor: 0,
+    role: 'melee',
+    isLargeOnRadar: false,
+  },
+  tank: {
+    kind: 'tank',
+    label: 'Tank Beetle',
+    coinDrop: 16,
+    hp: 200,
+    dmg: 14,
+    aps: 0.75,
+    range: 30,
+    speed: 48,
+    radius: 20,
+    armor: 6,
+    role: 'melee',
+    isLargeOnRadar: true,
+  },
+  acid: {
+    kind: 'acid',
+    label: 'Acid Beetle',
+    coinDrop: 14,
+    hp: 95,
+    dmg: 16,
+    aps: 0.6,
+    range: 150,
+    speed: 58,
+    radius: 15,
+    armor: 0,
+    aoeRadius: 52,
+    projectileSpeed: 580,
+    role: 'ranged',
+    isLargeOnRadar: false,
+  },
+  spiky_boss: {
+    kind: 'spiky_boss',
+    label: 'Spiky Beetle Boss',
+    coinDrop: 150,
+    hp: 1600,
+    dmg: 44,
+    aps: 0.7,
+    range: 42,
+    speed: 36,
+    radius: 30,
+    armor: 10,
+    thorns: 10,
+    role: 'melee',
+    isLargeOnRadar: true,
+  },
+};
+
+export const CASTLE_DEFENDER_STATS = {
+  wallArcher: {
+    dmg: 32,
+    aps: 1.1,
+    range: 440,
+    projectileSpeed: 1020,
+    maxCount: 6,
+    baseCost: 50,
+    costStep: 45,
+  },
+  towerMage: {
+    dmg: 58,
+    aps: 0.65,
+    range: 600,
+    aoeRadius: 46,
+    projectileSpeed: 780,
+    maxCount: 4,
+    baseCost: 90,
+    costStep: 80,
+  },
+};
+
+export function computeDamage(
+  rawDmg: number,
+  targetArmor: number,
+  armorPierce = 1,
+  ignoresArmor = false
+): number {
+  if (ignoresArmor) return Math.max(1, Math.round(rawDmg));
+  if (armorPierce > 1 && targetArmor > 0) {
+    return Math.max(1, Math.round(rawDmg * armorPierce));
+  }
+  return Math.max(2, Math.round(rawDmg - targetArmor));
+}
+
+export function getDeployInterval(deployTimerLevel: number): number {
+  return Math.max(
+    MIN_DEPLOY_INTERVAL,
+    BASE_DEPLOY_INTERVAL - deployTimerLevel * DEPLOY_INTERVAL_REDUCTION_PER_LVL
+  );
+}
+
+export function getGlobalUpgradeCost(level: number, base = 35, mult = 1.6): number {
+  return Math.round(base * Math.pow(mult, level));
+}
+
+export function getWallArcherCost(currentCount: number): number {
+  return (
+    CASTLE_DEFENDER_STATS.wallArcher.baseCost +
+    currentCount * CASTLE_DEFENDER_STATS.wallArcher.costStep
+  );
+}
+
+export function getTowerMageCost(currentCount: number): number {
+  return (
+    CASTLE_DEFENDER_STATS.towerMage.baseCost +
+    currentCount * CASTLE_DEFENDER_STATS.towerMage.costStep
+  );
+}
+
+export function getBatchUnlockCost(currentBatchCount: number): number {
+  return Math.round(80 * Math.pow(1.65, Math.max(0, currentBatchCount - 1)));
+}
+
+export function getExpandRowsCost(currentRows: number): number {
+  return Math.round(25 + (currentRows - 5) * 12);
+}
+
+export function getExpandColsCost(currentCols: number): number {
+  return Math.round(35 + (currentCols - 4) * 20);
+}

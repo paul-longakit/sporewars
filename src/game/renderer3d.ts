@@ -1,0 +1,996 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import type { SpriteAtlas, SpriteKey } from '../art/svgSprites';
+import type { CameraController } from './camera';
+import {
+  CASTLE_WALL_X,
+  PLAY_BOTTOM_Y,
+  PLAY_TOP_Y,
+  WORLD_HEIGHT,
+} from './config';
+import { BattleWorld, getSlotWorldPos } from './ecs/world';
+import { formatTier } from './merge';
+import type { SporewarsSave } from './types';
+
+const SCALE = 0.04;
+const TILE = 3.2;
+const CENTER_WORLD_Y = (PLAY_TOP_Y + PLAY_BOTTOM_Y) * 0.5; // 370
+const MAX_SHADOWS = 320;
+
+function toX3(wx: number): number {
+  return wx * SCALE;
+}
+
+function toZ3(wy: number): number {
+  return (wy - CENTER_WORLD_Y) * SCALE;
+}
+
+export interface Prep3DRenderState {
+  save: SporewarsSave;
+  selectedBatchIdx: number;
+  highlightedSlots: Set<string>;
+  mergeableSlots: Set<string>;
+}
+
+export interface PerfStats {
+  fps: number;
+  drawCalls: number;
+  triangles: number;
+}
+
+interface BillboardVisual {
+  group: THREE.Group;
+  plane: THREE.Mesh;
+  mat: THREE.MeshBasicMaterial;
+  aura: THREE.Mesh;
+  hpBg: THREE.Mesh;
+  hpFill: THREE.Mesh;
+  tierMesh: THREE.Mesh | null;
+  lastKey: string;
+}
+
+function createSoftGlowTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const ctx = c.getContext('2d')!;
+  const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+  g.addColorStop(0, 'rgba(255,255,255,1)');
+  g.addColorStop(0.35, 'rgba(255,255,255,0.72)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createBlurStreakTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 32;
+  const ctx = c.getContext('2d')!;
+  const g = ctx.createLinearGradient(0, 16, 128, 16);
+  g.addColorStop(0, 'rgba(255,255,255,0)');
+  g.addColorStop(0.45, 'rgba(255,255,255,0.45)');
+  g.addColorStop(0.85, 'rgba(255,255,255,0.95)');
+  g.addColorStop(1, 'rgba(255,255,255,0.2)');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.ellipse(64, 16, 62, 11, 0, 0, Math.PI * 2);
+  ctx.fill();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createShadowTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const ctx = c.getContext('2d')!;
+  const g = ctx.createRadialGradient(32, 32, 4, 32, 32, 30);
+  g.addColorStop(0, 'rgba(10,16,10,0.48)');
+  g.addColorStop(1, 'rgba(10,16,10,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+}
+
+function resolveUnitSpriteKey(kind: string, major: number): SpriteKey {
+  if (kind === 'swordsman') return major >= 2 ? 'swordsman_2' : 'swordsman_1';
+  if (kind === 'archer') return major >= 2 ? 'archer_2' : 'archer_1';
+  if (kind === 'knight') return major >= 2 ? 'knight_2' : 'knight_1';
+  if (kind === 'tank') return 'tank';
+  if (kind === 'acid') return 'acid';
+  if (kind === 'spiky_boss') return 'spiky_boss';
+  return 'swarmer';
+}
+
+function makeTransform(
+  x: number,
+  y: number,
+  z: number,
+  rotY = 0,
+  sx = 1,
+  sy = sx,
+  sz = sx
+): THREE.Matrix4 {
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rotY);
+  m.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(sx, sy, sz));
+  return m;
+}
+
+export class ThreeRenderer25D {
+  private readonly renderer: THREE.WebGLRenderer;
+  private readonly scene: THREE.Scene;
+  private readonly camera: THREE.PerspectiveCamera;
+  private readonly sunLight: THREE.DirectionalLight;
+  private readonly raycaster = new THREE.Raycaster();
+  private readonly groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+
+  private readonly spriteTextures = new Map<SpriteKey, THREE.Texture>();
+  private readonly tierTextures = new Map<string, THREE.CanvasTexture>();
+  private readonly glowTex: THREE.CanvasTexture;
+  private readonly streakTex: THREE.CanvasTexture;
+  private readonly shadowTex: THREE.CanvasTexture;
+
+  private readonly unitPlaneGeo = new THREE.PlaneGeometry(1, 1);
+  private readonly auraGeo = new THREE.PlaneGeometry(1.5, 1.5);
+  private readonly hpGeo = new THREE.PlaneGeometry(1.1, 0.14);
+
+  private readonly shadowInstanced: THREE.InstancedMesh;
+  private readonly shadowDummy = new THREE.Object3D();
+
+  private readonly combatVisuals = new Map<number, BillboardVisual>();
+  private readonly prepVisuals: BillboardVisual[] = [];
+  private readonly defenderVisuals: BillboardVisual[] = [];
+  private readonly projMeshes: THREE.Mesh[] = [];
+  private readonly trailMeshes: THREE.Mesh[] = [];
+  private readonly burstMeshes: THREE.Mesh[] = [];
+  private readonly acidMeshes: THREE.Mesh[] = [];
+
+  private readonly worldGroup = new THREE.Group();
+  private readonly kenneyModels = new Map<string, THREE.Object3D>();
+  private builtBatchCount = 0;
+
+  private readonly prepGridGroup = new THREE.Group();
+  private readonly slotMeshes = new Map<string, THREE.Mesh>();
+  private lastBatchSignature = '';
+
+  private lastFrameTime = performance.now();
+  private smoothFps = 60;
+
+  constructor(canvas: HTMLCanvasElement, atlas: SpriteAtlas) {
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+    this.scene = new THREE.Scene();
+    // Lush forest-meadow green background & subtle fog (zero blue sky)
+    this.scene.background = new THREE.Color(0x529642);
+    this.scene.fog = new THREE.FogExp2(0x529642, 0.0024);
+
+    // Wider tactical 2.5D perspective camera
+    this.camera = new THREE.PerspectiveCamera(38, 16 / 9, 0.5, 520);
+
+    this.unitPlaneGeo.translate(0, 0.5, 0);
+    this.auraGeo.translate(0, 0.5, -0.04);
+
+    this.glowTex = createSoftGlowTexture();
+    this.streakTex = createBlurStreakTexture();
+    this.shadowTex = createShadowTexture();
+
+    for (const [key, img] of Object.entries(atlas) as Array<[SpriteKey, HTMLImageElement]>) {
+      const tex = new THREE.Texture(img);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.needsUpdate = true;
+      this.spriteTextures.set(key, tex);
+    }
+
+    const shadowPlane = new THREE.PlaneGeometry(1.4, 0.75);
+    shadowPlane.rotateX(-Math.PI / 2);
+    this.shadowInstanced = new THREE.InstancedMesh(
+      shadowPlane,
+      new THREE.MeshBasicMaterial({ map: this.shadowTex, transparent: true, depthWrite: false }),
+      MAX_SHADOWS
+    );
+    this.shadowInstanced.frustumCulled = false;
+    this.shadowInstanced.count = 0;
+    this.scene.add(this.shadowInstanced);
+
+    this.sunLight = this.setupLights();
+    this.scene.add(this.worldGroup);
+    this.scene.add(this.prepGridGroup);
+    void this.loadKenneyModels();
+  }
+
+  private setupLights(): THREE.DirectionalLight {
+    const hemi = new THREE.HemisphereLight(0xfffbeb, 0x3b6b28, 1.25);
+    this.scene.add(hemi);
+
+    const sun = new THREE.DirectionalLight(0xfff7e6, 1.4);
+    sun.position.set(16, 42, 24);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(1024, 1024);
+    sun.shadow.camera.near = 5;
+    sun.shadow.camera.far = 140;
+    sun.shadow.camera.left = -48;
+    sun.shadow.camera.right = 48;
+    sun.shadow.camera.top = 30;
+    sun.shadow.camera.bottom = -30;
+    sun.shadow.bias = -0.0005;
+    this.scene.add(sun);
+    this.scene.add(sun.target);
+    return sun;
+  }
+
+  private addInstancedGLB(
+    root: THREE.Object3D,
+    matrices: THREE.Matrix4[],
+    opts: { castShadow: boolean; receiveShadow: boolean; frustumCulled?: boolean }
+  ): void {
+    if (matrices.length === 0) return;
+    root.updateMatrixWorld(true);
+    const tmp = new THREE.Matrix4();
+
+    root.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const inst = new THREE.InstancedMesh(mesh.geometry, mesh.material, matrices.length);
+      inst.castShadow = opts.castShadow;
+      inst.receiveShadow = opts.receiveShadow;
+      if (opts.frustumCulled === false) inst.frustumCulled = false;
+
+      for (let i = 0; i < matrices.length; i++) {
+        tmp.multiplyMatrices(matrices[i], mesh.matrixWorld);
+        inst.setMatrixAt(i, tmp);
+      }
+      inst.instanceMatrix.needsUpdate = true;
+      this.worldGroup.add(inst);
+    });
+  }
+
+  private placeSingleGLB(
+    root: THREE.Object3D,
+    x: number,
+    y: number,
+    z: number,
+    rotY = 0,
+    scale = TILE,
+    castShadow = true
+  ): void {
+    const clone = root.clone(true);
+    clone.position.set(x, y, z);
+    clone.rotation.y = rotY;
+    clone.scale.setScalar(scale);
+    clone.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        obj.castShadow = castShadow;
+        obj.receiveShadow = true;
+      }
+    });
+    this.worldGroup.add(clone);
+  }
+
+  private async loadKenneyModels(): Promise<void> {
+    const loader = new GLTFLoader();
+    const names = [
+      'ground',
+      'ground-hills',
+      'wall',
+      'tower-square-arch',
+      'tower-square-top',
+      'bridge-draw',
+      'wall-narrow-stairs',
+      'tower-square-base',
+      'tower-square-mid-windows',
+      'tower-square-top-roof-high',
+      'flag-banner-long',
+      'flag-pennant',
+      'siege-ballista',
+      'siege-catapult',
+      'tree-large',
+      'tree-small',
+      'tree-log',
+      'rocks-large',
+      'rocks-small',
+    ];
+
+    await Promise.all(
+      names.map(async (name) => {
+        try {
+          const gltf = await loader.loadAsync(`./assets/kenney/${name}.glb`);
+          this.kenneyModels.set(name, gltf.scene);
+        } catch {
+          // Non-fatal
+        }
+      })
+    );
+
+    this.rebuildKenneyWorld(Math.max(1, this.builtBatchCount || 1));
+  }
+
+  private rebuildKenneyWorld(batchCount: number): void {
+    this.builtBatchCount = batchCount;
+    while (this.worldGroup.children.length > 0) {
+      this.worldGroup.remove(this.worldGroup.children[0]);
+    }
+
+    const models = this.kenneyModels;
+    if (models.size === 0) return;
+
+    const cx = 4.8; // East front rampart X
+    const leftmostWorldX = -40 - batchCount * 436;
+    const minCastleX = Math.min(
+      cx - 8 * TILE,
+      Math.floor((leftmostWorldX * SCALE) / TILE) * TILE - TILE
+    );
+    const minTileIdx = Math.floor(minCastleX / TILE) - 10;
+    const maxTileIdx = 38;
+
+    // 1. Instanced Kenney green ground tiles (deep north & wide east/west)
+    const groundModel = models.get('ground');
+    if (groundModel) {
+      const groundMatrices: THREE.Matrix4[] = [];
+      for (let ix = minTileIdx; ix <= maxTileIdx; ix++) {
+        for (let iz = -22; iz <= 10; iz++) {
+          groundMatrices.push(makeTransform(ix * TILE, 0, iz * TILE, 0, TILE, 1, TILE));
+        }
+      }
+      this.addInstancedGLB(groundModel, groundMatrices, {
+        castShadow: false,
+        receiveShadow: true,
+        frustumCulled: false,
+      });
+    }
+
+    // 2. Instanced sculpted green hills along northern forest & subtle foreground
+    const hillModel = models.get('ground-hills');
+    if (hillModel) {
+      const hillMatrices: THREE.Matrix4[] = [];
+      for (let ix = minTileIdx; ix <= maxTileIdx; ix += 2) {
+        const yaw = ((Math.abs(ix) * 7) % 4) * (Math.PI / 2);
+        hillMatrices.push(makeTransform(ix * TILE, 0.01, -5.0 * TILE, yaw, TILE, TILE * 0.9, TILE));
+        hillMatrices.push(makeTransform((ix + 1) * TILE, 0.01, -7.2 * TILE, yaw + Math.PI / 2, TILE, TILE * 1.1, TILE));
+        if (ix % 4 === 0) {
+          hillMatrices.push(makeTransform(ix * TILE, 0.01, 5.2 * TILE, yaw, TILE, TILE * 0.7, TILE));
+        }
+      }
+      this.addInstancedGLB(hillModel, hillMatrices, {
+        castShadow: false,
+        receiveShadow: true,
+        frustumCulled: false,
+      });
+    }
+
+    // 3. Courtyard stone slab strictly INSIDE castle (never leaks east past cx)
+    const courtLeft = minCastleX + TILE * 0.5;
+    const courtRight = cx - TILE * 0.5;
+    const courtWidth = Math.max(TILE * 4, courtRight - courtLeft);
+    const court = new THREE.Mesh(
+      new THREE.BoxGeometry(courtWidth, 0.08, 16.4),
+      new THREE.MeshLambertMaterial({ color: 0x475569 })
+    );
+    court.position.set((courtLeft + courtRight) * 0.5, 0.03, -0.2);
+    court.receiveShadow = true;
+    this.worldGroup.add(court);
+
+    // Subtle sunlit dirt clash lane strictly EAST of the castle
+    const lane = new THREE.Mesh(
+      new THREE.PlaneGeometry(88, 12.2),
+      new THREE.MeshLambertMaterial({ color: 0xc29b66, transparent: true, opacity: 0.34 })
+    );
+    lane.rotation.x = -Math.PI / 2;
+    lane.position.set(cx + TILE * 0.5 + 44, 0.02, 0);
+    lane.receiveShadow = true;
+    this.worldGroup.add(lane);
+
+    // 4. Clean L-Shaped North + East Kenney Castle (ZERO South blocking walls!)
+    const wallModel = models.get('wall');
+    const tBase = models.get('tower-square-base');
+    const tMid = models.get('tower-square-mid-windows');
+    const tRoof = models.get('tower-square-top-roof-high');
+
+    const wallMatrices: THREE.Matrix4[] = [];
+    const tBaseMatrices: THREE.Matrix4[] = [];
+    const tMidMatrices: THREE.Matrix4[] = [];
+    const tRoofMatrices: THREE.Matrix4[] = [];
+
+    // East front rampart (north & south of central archway)
+    for (const z of [-6.4, -3.2, 3.2, 6.4]) {
+      wallMatrices.push(makeTransform(cx, 0, z, Math.PI / 2, TILE));
+    }
+
+    // NE Corner Blue-Roofed Tower
+    tBaseMatrices.push(makeTransform(cx, 0, -9.6, Math.PI / 2, TILE));
+    tMidMatrices.push(makeTransform(cx, TILE, -9.6, Math.PI / 2, TILE));
+    tRoofMatrices.push(makeTransform(cx, TILE * 2, -9.6, Math.PI / 2, TILE));
+
+    // Infinitely expanding North wall & periodic North towers leftward
+    const stepsLeft = Math.max(6, Math.round((cx - minCastleX) / TILE));
+    for (let k = 1; k <= stepsLeft; k++) {
+      const tx = cx - k * TILE;
+      if (k % 5 === 0 || k === stepsLeft) {
+        tBaseMatrices.push(makeTransform(tx, 0, -9.6, 0, TILE));
+        tMidMatrices.push(makeTransform(tx, TILE, -9.6, 0, TILE));
+        tRoofMatrices.push(makeTransform(tx, TILE * 2, -9.6, 0, TILE));
+      } else {
+        wallMatrices.push(makeTransform(tx, 0, -9.6, 0, TILE));
+      }
+    }
+
+    if (wallModel) this.addInstancedGLB(wallModel, wallMatrices, { castShadow: true, receiveShadow: true });
+    if (tBase) this.addInstancedGLB(tBase, tBaseMatrices, { castShadow: true, receiveShadow: true });
+    if (tMid) this.addInstancedGLB(tMid, tMidMatrices, { castShadow: true, receiveShadow: true });
+    if (tRoof) this.addInstancedGLB(tRoof, tRoofMatrices, { castShadow: true, receiveShadow: true });
+
+    // Central flush archway gatehouse (1.0x1.0 footprint, total height 1.31*TILE = flush with wall.glb)
+    const arch = models.get('tower-square-arch');
+    const archTop = models.get('tower-square-top');
+    if (arch) this.placeSingleGLB(arch, cx, 0, 0, Math.PI / 2, TILE, true);
+    if (archTop) this.placeSingleGLB(archTop, cx, 1.01 * TILE, 0, Math.PI / 2, TILE, true);
+
+    const bridge = models.get('bridge-draw');
+    if (bridge) this.placeSingleGLB(bridge, cx + TILE * 0.5, 0.03, 0, Math.PI, TILE, false);
+
+    // Flush hanging banners on East facade & NE tower
+    const banner = models.get('flag-banner-long');
+    if (banner) {
+      this.placeSingleGLB(banner, cx + TILE * 0.52, TILE * 0.22, -1.45, 0, TILE * 0.42, false);
+      this.placeSingleGLB(banner, cx + TILE * 0.52, TILE * 0.22, 1.45, 0, TILE * 0.42, false);
+      this.placeSingleGLB(banner, cx + TILE * 0.52, TILE * 1.08, -9.6, 0, TILE * 0.45, false);
+    }
+
+    const pennant = models.get('flag-pennant');
+    if (pennant) {
+      this.placeSingleGLB(pennant, cx, TILE * 1.31, -4.8, 0, TILE * 0.65, false);
+      this.placeSingleGLB(pennant, cx, TILE * 1.31, 4.8, 0, TILE * 0.65, false);
+    }
+
+    const stairs = models.get('wall-narrow-stairs');
+    if (stairs) this.placeSingleGLB(stairs, cx - TILE, 0, -6.4, Math.PI / 2, TILE * 0.95, true);
+
+    const ballista = models.get('siege-ballista');
+    if (ballista) this.placeSingleGLB(ballista, cx + 3.8, 0.55, -12.0, Math.PI / 2, TILE * 0.85, true);
+    const catapult = models.get('siege-catapult');
+    if (catapult) this.placeSingleGLB(catapult, cx + 7.6, 0.55, -12.4, Math.PI / 2, TILE * 0.85, true);
+
+    // 5. Dense Multi-Row Northern Forest (zero blue sky visible at top!)
+    const treeLarge = models.get('tree-large');
+    const treeSmall = models.get('tree-small');
+    const largeTreeM: THREE.Matrix4[] = [];
+    const smallTreeM: THREE.Matrix4[] = [];
+    const forestRows = [-13.2, -17.5, -23.0, -30.5, -40.0];
+    const minForestX = minTileIdx * TILE;
+    const maxForestX = maxTileIdx * TILE;
+
+    for (let r = 0; r < forestRows.length; r++) {
+      const baseZ = forestRows[r];
+      const step = r < 2 ? 5.6 : 6.8;
+      for (let x = minForestX; x <= maxForestX; x += step) {
+        const jx = x + (((Math.abs(Math.round(x)) + r * 3) % 5) - 2) * 0.7;
+        const jz = baseZ + (((Math.abs(Math.round(x)) * 7 + r) % 5) - 2) * 0.6;
+        const sc = TILE * (1.05 + ((Math.abs(Math.round(x)) + r) % 4) * 0.14);
+        const yaw = ((Math.abs(Math.round(x)) + r) % 6) * 1.05;
+        if ((Math.round(x) + r) % 2 === 0) {
+          largeTreeM.push(makeTransform(jx, 0, jz, yaw, sc));
+        } else {
+          smallTreeM.push(makeTransform(jx, 0, jz, yaw, sc));
+        }
+      }
+    }
+    if (treeLarge) this.addInstancedGLB(treeLarge, largeTreeM, { castShadow: true, receiveShadow: true });
+    if (treeSmall) this.addInstancedGLB(treeSmall, smallTreeM, { castShadow: true, receiveShadow: true });
+
+    const rocksLarge = models.get('rocks-large');
+    if (rocksLarge) {
+      const m: THREE.Matrix4[] = [];
+      for (let x = minForestX + 8; x <= maxForestX - 8; x += 14) {
+        m.push(makeTransform(x + 1.5, 0, -11.8, x * 0.4, TILE * 0.95));
+      }
+      this.addInstancedGLB(rocksLarge, m, { castShadow: false, receiveShadow: true });
+    }
+    const rocksSmall = models.get('rocks-small');
+    if (rocksSmall) {
+      const m: THREE.Matrix4[] = [];
+      for (let x = 10; x <= maxForestX - 10; x += 13) {
+        m.push(makeTransform(x, 0, 12.6, x * 0.9, TILE * 0.85));
+      }
+      this.addInstancedGLB(rocksSmall, m, { castShadow: false, receiveShadow: true });
+    }
+  }
+
+  private getTierTexture(label: string): THREE.CanvasTexture {
+    let tex = this.tierTextures.get(label);
+    if (tex) return tex;
+    const c = document.createElement('canvas');
+    c.width = 64;
+    c.height = 32;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+    ctx.beginPath();
+    ctx.roundRect(4, 2, 56, 28, 8);
+    ctx.fill();
+    ctx.font = 'bold 18px Inter, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#fde047';
+    ctx.fillText(label, 32, 17);
+    tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    this.tierTextures.set(label, tex);
+    return tex;
+  }
+
+  private createBillboardVisual(withHpBar: boolean): BillboardVisual {
+    const group = new THREE.Group();
+
+    const aura = new THREE.Mesh(
+      this.auraGeo,
+      new THREE.MeshBasicMaterial({
+        map: this.glowTex,
+        color: 0xfde047,
+        transparent: true,
+        opacity: 0.55,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    aura.rotation.x = -0.32;
+    aura.visible = false;
+    group.add(aura);
+
+    const mat = new THREE.MeshBasicMaterial({
+      transparent: true,
+      alphaTest: 0.15,
+      side: THREE.DoubleSide,
+    });
+    const plane = new THREE.Mesh(this.unitPlaneGeo, mat);
+    plane.rotation.x = -0.32;
+    group.add(plane);
+
+    const hpBg = new THREE.Mesh(
+      this.hpGeo,
+      new THREE.MeshBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.75 })
+    );
+    hpBg.position.set(0, 2.3, 0);
+    hpBg.rotation.x = -0.32;
+    hpBg.visible = withHpBar;
+    group.add(hpBg);
+
+    const hpFill = new THREE.Mesh(
+      this.hpGeo,
+      new THREE.MeshBasicMaterial({ color: 0x22c55e })
+    );
+    hpFill.position.set(0, 2.3, 0.02);
+    hpFill.rotation.x = -0.32;
+    hpFill.visible = withHpBar;
+    group.add(hpFill);
+
+    this.scene.add(group);
+    return { group, plane, mat, aura, hpBg, hpFill, tierMesh: null, lastKey: '' };
+  }
+
+  private syncPrepGrid(prep: Prep3DRenderState, isPrep: boolean): void {
+    this.prepGridGroup.visible = isPrep;
+    if (!isPrep) return;
+
+    const sig = prep.save.batches.map((b) => `${b.rows}x${b.cols}`).join('|');
+    if (sig !== this.lastBatchSignature) {
+      this.lastBatchSignature = sig;
+      for (const m of this.slotMeshes.values()) this.prepGridGroup.remove(m);
+      this.slotMeshes.clear();
+
+      const slotGeo = new THREE.PlaneGeometry(1.42, 1.42);
+      slotGeo.rotateX(-Math.PI / 2);
+      for (let bIdx = 0; bIdx < prep.save.batches.length; bIdx++) {
+        const b = prep.save.batches[bIdx];
+        for (let r = 0; r < b.rows; r++) {
+          for (let c = 0; c < b.cols; c++) {
+            const pos = getSlotWorldPos(bIdx, r, c, b);
+            const mat = new THREE.MeshBasicMaterial({
+              color: 0xffffff,
+              transparent: true,
+              opacity: 0.14,
+            });
+            const m = new THREE.Mesh(slotGeo, mat);
+            m.position.set(toX3(pos.x), 0.09, toZ3(pos.y));
+            this.prepGridGroup.add(m);
+            this.slotMeshes.set(`${bIdx}:${r},${c}`, m);
+          }
+        }
+      }
+    }
+
+    for (const [fullKey, mesh] of this.slotMeshes) {
+      const mat = mesh.material as THREE.MeshBasicMaterial;
+      if (prep.highlightedSlots.has(fullKey)) {
+        mat.color.setHex(0x38bdf8);
+        mat.opacity = 0.55;
+      } else if (prep.mergeableSlots.has(fullKey)) {
+        mat.color.setHex(0xc084fc);
+        mat.opacity = 0.42;
+      } else {
+        mat.color.setHex(0xffffff);
+        mat.opacity = 0.14;
+      }
+    }
+  }
+
+  screenToWorld(clientX: number, clientY: number): { x: number; y: number } | null {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const ndc = new THREE.Vector2(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1
+    );
+    this.raycaster.setFromCamera(ndc, this.camera);
+    const hit = new THREE.Vector3();
+    if (!this.raycaster.ray.intersectPlane(this.groundPlane, hit)) return null;
+    return {
+      x: hit.x / SCALE,
+      y: hit.z / SCALE + CENTER_WORLD_Y,
+    };
+  }
+
+  render(
+    width: number,
+    height: number,
+    world: BattleWorld,
+    cameraCtrl: CameraController,
+    prep: Prep3DRenderState
+  ): void {
+    const now = performance.now();
+    const frameDt = Math.max(0.001, (now - this.lastFrameTime) / 1000);
+    this.lastFrameTime = now;
+    this.smoothFps = this.smoothFps * 0.9 + (1 / frameDt) * 0.1;
+
+    if (this.kenneyModels.size > 0 && prep.save.batches.length !== this.builtBatchCount) {
+      this.rebuildKenneyWorld(prep.save.batches.length);
+    }
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    if (
+      this.renderer.domElement.width !== Math.floor(width * dpr) ||
+      this.renderer.domElement.height !== Math.floor(height * dpr)
+    ) {
+      this.renderer.setSize(width, height, false);
+    }
+
+    this.camera.aspect = width / Math.max(1, height);
+    this.camera.updateProjectionMatrix();
+
+    const baseScale = height / WORLD_HEIGHT;
+    const worldSpan = width / (baseScale * cameraCtrl.zoom);
+    const centerX = toX3(cameraCtrl.x + worldSpan * 0.5);
+    const zoomFactor = Math.max(0.55, cameraCtrl.zoom);
+    // Wider, higher tactical perspective
+    this.camera.position.set(centerX, 34 / zoomFactor, 43 / zoomFactor);
+    this.camera.lookAt(centerX, 0.5, -2.0);
+
+    this.sunLight.position.set(centerX + 12, 42, 24);
+    this.sunLight.target.position.set(centerX, 0, 0);
+
+    const isPrep = world.phase === 'prep';
+    this.syncPrepGrid(prep, isPrep);
+
+    let shadowIdx = 0;
+    const pushShadow = (x: number, z: number, scale: number) => {
+      if (shadowIdx >= MAX_SHADOWS) return;
+      this.shadowDummy.position.set(x, 0.05, z);
+      this.shadowDummy.scale.setScalar(scale);
+      this.shadowDummy.updateMatrix();
+      this.shadowInstanced.setMatrixAt(shadowIdx++, this.shadowDummy.matrix);
+    };
+
+    // 1. Prep units
+    let prepIdx = 0;
+    if (isPrep) {
+      for (let bIdx = 0; bIdx < prep.save.batches.length; bIdx++) {
+        const b = prep.save.batches[bIdx];
+        for (const [k, u] of Object.entries(b.slots)) {
+          const [r, c] = k.split(',').map(Number);
+          const pos = getSlotWorldPos(bIdx, r, c, b);
+          if (!this.prepVisuals[prepIdx]) {
+            this.prepVisuals[prepIdx] = this.createBillboardVisual(false);
+          }
+          const vis = this.prepVisuals[prepIdx++];
+          vis.group.visible = true;
+          const x3 = toX3(pos.x);
+          const z3 = toZ3(pos.y);
+          vis.group.position.set(x3, 0.08, z3);
+          const s = u.kind === 'knight' ? 2.3 : 1.95;
+          vis.plane.scale.set(s, s, 1);
+          vis.aura.visible = u.major >= 2;
+          vis.aura.scale.setScalar(s * 0.9);
+          pushShadow(x3, z3, s * 0.55);
+
+          const sk = resolveUnitSpriteKey(u.kind, u.major);
+          if (vis.lastKey !== sk) {
+            vis.mat.map = this.spriteTextures.get(sk) ?? null;
+            vis.mat.needsUpdate = true;
+            vis.lastKey = sk;
+          }
+          this.updateTierBadge(vis, u.major > 1 || u.stars > 0 ? formatTier(u) : '');
+        }
+      }
+    }
+    for (let i = prepIdx; i < this.prepVisuals.length; i++) {
+      this.prepVisuals[i].group.visible = false;
+    }
+
+    // 2. Castle defenders (Wall Archers on East rampart; Tower Mages on North towers)
+    let defIdx = 0;
+    const drawDefender = (kind: 'wall_archer' | 'tower_mage', wx: number, wy: number, wz: number, lunge: number) => {
+      if (!this.defenderVisuals[defIdx]) {
+        this.defenderVisuals[defIdx] = this.createBillboardVisual(false);
+      }
+      const vis = this.defenderVisuals[defIdx++];
+      vis.group.visible = true;
+      vis.group.position.set(toX3(wx) + lunge * 0.18, wz, toZ3(wy));
+      vis.plane.scale.set(1.9, 1.9, 1);
+      if (vis.lastKey !== kind) {
+        vis.mat.map = this.spriteTextures.get(kind) ?? null;
+        vis.mat.needsUpdate = true;
+        vis.lastKey = kind;
+      }
+    };
+
+    if (isPrep) {
+      const waCount = prep.save.castleUpgrades.wallArchers;
+      for (let i = 0; i < waCount; i++) {
+        const y = PLAY_TOP_Y + 95 + ((PLAY_BOTTOM_Y - PLAY_TOP_Y - 190) * (i + 0.5)) / Math.max(1, waCount);
+        drawDefender('wall_archer', CASTLE_WALL_X + 10, y, 4.1, 0);
+      }
+      const tmCount = prep.save.castleUpgrades.towerMages;
+      for (let i = 0; i < tmCount; i++) {
+        drawDefender('tower_mage', CASTLE_WALL_X + 10 - i * 110, PLAY_TOP_Y + 10, 6.2, 0);
+      }
+    } else {
+      for (const d of world.defenders) {
+        drawDefender(
+          d.kind,
+          d.x + 6,
+          d.y,
+          d.kind === 'wall_archer' ? 4.1 : 6.2,
+          d.lunge
+        );
+      }
+    }
+    for (let i = defIdx; i < this.defenderVisuals.length; i++) {
+      this.defenderVisuals[i].group.visible = false;
+    }
+
+    // 3. Active combat units
+    const seenIds = new Set<number>();
+    if (!isPrep) {
+      for (const u of world.units) {
+        if (!u.alive) continue;
+        seenIds.add(u.id);
+        let vis = this.combatVisuals.get(u.id);
+        if (!vis) {
+          vis = this.createBillboardVisual(true);
+          this.combatVisuals.set(u.id, vis);
+        }
+        vis.group.visible = true;
+        const hop = Math.abs(Math.sin(u.walkPhase)) * 0.22;
+        const lungeX = (u.team === 'mushroom' ? 1 : -1) * u.lunge * 0.24;
+        const x3 = toX3(u.x) + lungeX;
+        const z3 = toZ3(u.y);
+        vis.group.position.set(x3, hop, z3);
+
+        const s =
+          u.kind === 'spiky_boss'
+            ? 3.7
+            : u.kind === 'tank'
+            ? 2.7
+            : u.kind === 'acid'
+            ? 2.4
+            : u.kind === 'knight'
+            ? 2.45
+            : 2.05;
+        vis.plane.scale.set(s, s, 1);
+        vis.aura.visible = u.team === 'mushroom' && u.major >= 2;
+        vis.aura.scale.setScalar(s * 0.9);
+        pushShadow(x3, z3, s * 0.55);
+
+        const sk = resolveUnitSpriteKey(u.kind, u.major);
+        if (vis.lastKey !== sk) {
+          vis.mat.map = this.spriteTextures.get(sk) ?? null;
+          vis.mat.needsUpdate = true;
+          vis.lastKey = sk;
+        }
+        vis.mat.color.setHex(u.hitFlash > 0 ? 0xffffff : 0xf4f4f5);
+
+        const showHp = u.hp < u.maxHp || u.kind === 'spiky_boss' || u.kind === 'tank';
+        vis.hpBg.visible = showHp;
+        vis.hpFill.visible = showHp;
+        if (showHp) {
+          const frac = Math.max(0.01, u.hp / u.maxHp);
+          vis.hpBg.position.y = s + 0.25;
+          vis.hpFill.position.y = s + 0.25;
+          vis.hpFill.scale.x = frac;
+          vis.hpFill.position.x = -(1 - frac) * 0.55;
+          (vis.hpFill.material as THREE.MeshBasicMaterial).color.setHex(
+            u.team === 'mushroom' ? 0x22c55e : 0xef4444
+          );
+        }
+
+        this.updateTierBadge(
+          vis,
+          u.team === 'mushroom' && (u.major > 1 || u.stars > 0) ? formatTier(u) : ''
+        );
+      }
+    }
+
+    for (const [id, vis] of this.combatVisuals) {
+      if (!seenIds.has(id)) {
+        this.scene.remove(vis.group);
+        this.combatVisuals.delete(id);
+      }
+    }
+
+    this.shadowInstanced.count = shadowIdx;
+    this.shadowInstanced.instanceMatrix.needsUpdate = true;
+
+    this.syncProjectiles(world);
+    this.syncEffects(world);
+
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  private updateTierBadge(vis: BillboardVisual, label: string): void {
+    if (!label) {
+      if (vis.tierMesh) vis.tierMesh.visible = false;
+      return;
+    }
+    if (!vis.tierMesh) {
+      const m = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.9, 0.42),
+        new THREE.MeshBasicMaterial({ transparent: true })
+      );
+      m.position.set(0, 2.0, 0.05);
+      m.rotation.x = -0.32;
+      vis.group.add(m);
+      vis.tierMesh = m;
+    }
+    vis.tierMesh.visible = true;
+    const mat = vis.tierMesh.material as THREE.MeshBasicMaterial;
+    const tex = this.getTierTexture(label);
+    if (mat.map !== tex) {
+      mat.map = tex;
+      mat.needsUpdate = true;
+    }
+  }
+
+  private syncProjectiles(world: BattleWorld): void {
+    let pIdx = 0;
+    let tIdx = 0;
+
+    for (const p of world.projectiles) {
+      if (!this.projMeshes[pIdx]) {
+        const m = new THREE.Mesh(
+          new THREE.PlaneGeometry(1, 0.45),
+          new THREE.MeshBasicMaterial({
+            map: this.streakTex,
+            transparent: true,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+            side: THREE.DoubleSide,
+          })
+        );
+        m.rotation.x = -0.32;
+        this.scene.add(m);
+        this.projMeshes[pIdx] = m;
+      }
+      const pm = this.projMeshes[pIdx++];
+      pm.visible = true;
+      pm.position.set(toX3(p.x), p.z * SCALE, toZ3(p.y));
+      pm.rotation.z = Math.atan2(-p.vy, p.vx);
+      const streakLen = p.kind === 'arrow' ? 3.4 : 2.6;
+      pm.scale.set(streakLen, p.kind === 'arrow' ? 0.55 : 0.95, 1);
+      const colorHex =
+        p.kind === 'arrow' ? 0xfef08a : p.kind === 'magic' ? 0xd8b4fe : 0xbef264;
+      (pm.material as THREE.MeshBasicMaterial).color.setHex(colorHex);
+
+      for (let i = 0; i < p.trail.length - 1; i++) {
+        const pt = p.trail[i];
+        if (!this.trailMeshes[tIdx]) {
+          const tm = new THREE.Mesh(
+            new THREE.PlaneGeometry(0.9, 0.9),
+            new THREE.MeshBasicMaterial({
+              map: this.glowTex,
+              transparent: true,
+              blending: THREE.AdditiveBlending,
+              depthWrite: false,
+            })
+          );
+          tm.rotation.x = -0.32;
+          this.scene.add(tm);
+          this.trailMeshes[tIdx] = tm;
+        }
+        const tm = this.trailMeshes[tIdx++];
+        const frac = (i + 1) / p.trail.length;
+        tm.visible = true;
+        tm.position.set(toX3(pt.x), pt.z * SCALE, toZ3(pt.y));
+        tm.scale.setScalar(0.4 + frac * 0.7);
+        const tMat = tm.material as THREE.MeshBasicMaterial;
+        tMat.color.setHex(colorHex);
+        tMat.opacity = frac * 0.55;
+      }
+    }
+
+    for (let i = pIdx; i < this.projMeshes.length; i++) this.projMeshes[i].visible = false;
+    for (let i = tIdx; i < this.trailMeshes.length; i++) this.trailMeshes[i].visible = false;
+  }
+
+  private syncEffects(world: BattleWorld): void {
+    let bIdx = 0;
+    for (const b of world.impactBursts) {
+      if (!this.burstMeshes[bIdx]) {
+        const m = new THREE.Mesh(
+          new THREE.PlaneGeometry(1, 1),
+          new THREE.MeshBasicMaterial({
+            map: this.glowTex,
+            transparent: true,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          })
+        );
+        m.rotation.x = -0.32;
+        this.scene.add(m);
+        this.burstMeshes[bIdx] = m;
+      }
+      const bm = this.burstMeshes[bIdx++];
+      const t = 1 - b.life / b.maxLife;
+      bm.visible = true;
+      bm.position.set(toX3(b.x), b.z * SCALE, toZ3(b.y));
+      bm.scale.setScalar(b.radius * SCALE * (1.2 + t * 2.2));
+      const bMat = bm.material as THREE.MeshBasicMaterial;
+      bMat.opacity = Math.max(0, 1 - t);
+      bMat.color.setHex(
+        b.kind === 'magic' ? 0xc084fc : b.kind === 'acid' ? 0x84cc16 : 0xfef08a
+      );
+    }
+    for (let i = bIdx; i < this.burstMeshes.length; i++) this.burstMeshes[i].visible = false;
+
+    let aIdx = 0;
+    for (const pool of world.acidPools) {
+      if (!this.acidMeshes[aIdx]) {
+        const geo = new THREE.CircleGeometry(1, 16);
+        geo.rotateX(-Math.PI / 2);
+        const m = new THREE.Mesh(
+          geo,
+          new THREE.MeshBasicMaterial({ color: 0x84cc16, transparent: true })
+        );
+        this.scene.add(m);
+        this.acidMeshes[aIdx] = m;
+      }
+      const am = this.acidMeshes[aIdx++];
+      am.visible = true;
+      am.position.set(toX3(pool.x), 0.04, toZ3(pool.y));
+      am.scale.setScalar(pool.radius * SCALE);
+      (am.material as THREE.MeshBasicMaterial).opacity = Math.max(0, (pool.life / pool.maxLife) * 0.45);
+    }
+    for (let i = aIdx; i < this.acidMeshes.length; i++) this.acidMeshes[i].visible = false;
+  }
+
+  getPerfStats(): PerfStats {
+    return {
+      fps: Math.round(this.smoothFps),
+      drawCalls: this.renderer.info.render.calls,
+      triangles: this.renderer.info.render.triangles,
+    };
+  }
+
+  dispose(): void {
+    this.renderer.dispose();
+  }
+}
