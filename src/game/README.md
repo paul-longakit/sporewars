@@ -1,0 +1,34 @@
+# Game Core (`src/game`)
+
+## Overview
+Contains Sporewars' core domain types and HUD/save schemas (`types.ts`), balance constants and cost/damage formulas (`config.ts`), five-level enemy wave definitions (`levels.ts`), unit tier merging logic (`merge.ts`), Web Audio synthesized sound effects (`audio.ts`), 2D battlefield/courtyard camera controls (`camera.ts`), HTML5 Canvas 2D renderer (`renderer.ts`), and the Three.js 2.5D perspective WebGL renderer (`renderer3d.ts`). Delegates real-time ECS battle simulation to `./ecs/README.md`.
+
+## Interface
+- Core types and schemas: `UnitKind`, `EnemyKind`, `GamePhase`, `SelectionMode`, `PrepTool`, `PlacedUnit`, `BatchGrid`, `CastleUpgrades`, `GlobalUpgrades`, `GameSettings`, `SporewarsSave`, `RadarDot`, `HudSnapshot` `[types.ts:UnitKind]`, `[types.ts:SporewarsSave]`, `[types.ts:HudSnapshot]`
+- Balance constants and cost/damage helpers: `WORLD_HEIGHT`, `PLAY_TOP_Y`, `PLAY_BOTTOM_Y`, `CASTLE_WALL_X`, `CASTLE_GATE_X`, `BATTLEFIELD_MAX_X`, `FORTRESS_MAX_HP`, `BASE_DEPLOY_INTERVAL`, `DEPLOY_INTERVAL_REDUCTION_PER_LVL`, `MIN_DEPLOY_INTERVAL`, `MAX_BATCH_ROWS`, `MAX_BATCH_COLS`, `UnitStats`, `UNIT_STATS`, `EnemyStats`, `ENEMY_STATS`, `CASTLE_DEFENDER_STATS`, `computeDamage`, `getDeployInterval`, `getGlobalUpgradeCost`, `getWallArcherCost`, `getTowerMageCost`, `getBatchUnlockCost`, `getExpandRowsCost`, `getExpandColsCost` `[config.ts:UNIT_STATS]`, `[config.ts:computeDamage]`, `[config.ts:getDeployInterval]`
+- Level definitions: `EnemyGroup`, `SubWaveDef`, `LevelDef`, `LEVELS`, `getLevelDef`, `getTotalBugsInLevel` `[levels.ts:LEVELS]`, `[levels.ts:getLevelDef]`, `[levels.ts:getTotalBugsInLevel]`
+- Merging helpers: `canMerge`, `mergePair`, `formatTier`, `getTierMultipliers`, `countMergeablePairs`, `mergeSlotsInBatch` `[merge.ts:canMerge]`, `[merge.ts:mergePair]`, `[merge.ts:mergeSlotsInBatch]`
+- Audio singleton: `soundEngine` (`muted: boolean`, `play(event: SfxEvent | 'place' | 'merge'): void`) `[audio.ts:soundEngine]`
+- Camera controller: `CameraController` (`x`, `y`, `zoom`, `getMinWorldX`, `focusPrepCourtyard`, `focusBatch`, `panWorldDelta`, `focusBattleStart`, `panBy`, `setViewportCenterFromRadar`, `update`, `getViewportNorm`, `screenToWorld`) `[camera.ts:CameraController]`
+- 2D Canvas renderer: `PrepRenderState`, `renderGameFrame` `[renderer.ts:PrepRenderState]`, `[renderer.ts:renderGameFrame]`
+- 3D/2.5D Three.js renderer: `Prep3DRenderState`, `PerfStats`, `ThreeRenderer25D` (`constructor`, `screenToWorld`, `render`, `getPerfStats`, `dispose`) `[renderer3d.ts:Prep3DRenderState]`, `[renderer3d.ts:PerfStats]`, `[renderer3d.ts:ThreeRenderer25D]`
+- Subdirectory: [`./ecs/README.md`](./ecs/README.md) — Real-time battle ECS simulation (`BattleWorld`, `SpatialGrid`, combat entities, projectiles, and save mutations during battle)
+
+## Invariants
+- Per-event SFX playback is throttled to a minimum `55ms` interval via `performance.now()`; `ensureCtx` returns `null` when `muted` is `true`, `window` is undefined, or `AudioContext`/`webkitAudioContext` is unavailable `[audio.ts:SoundEngine.play]`, `[audio.ts:SoundEngine.ensureCtx]`
+- `CameraController.getMinWorldX` uses `Math.max(1, batchCount)` as `-40 - Math.max(1, batchCount) * 436 - 180`; `update` clamps `targetX` to `[minX, maxX]` and clamps auto-focus battle zoom to `[0.65, 1.0]` with a minimum frontline span of `380`; `getViewportNorm` clamps start to `[0, 1]` and width to `[0.08, 1]` `[camera.ts:CameraController.getMinWorldX]`, `[camera.ts:CameraController.update]`, `[camera.ts:CameraController.getViewportNorm]`
+- `computeDamage` floors damage at `1` when `ignoresArmor` is `true` or when `armorPierce > 1 && targetArmor > 0` (multiplying `rawDmg` by `armorPierce`), and floors at `2` otherwise (`rawDmg - targetArmor`); `getDeployInterval` never drops below `MIN_DEPLOY_INTERVAL` (`4.0`); `getBatchUnlockCost` clamps exponent to `>= 0` `[config.ts:computeDamage]`, `[config.ts:getDeployInterval]`, `[config.ts:getBatchUnlockCost]`
+- `getLevelDef` clamps index `(level - 1)` to `[0, LEVELS.length - 1]` `[levels.ts:getLevelDef]`
+- `canMerge` requires strict equality of `kind`, `major`, and `stars`; `mergePair` throws `Error` if `!canMerge(a, b)`, evolves to `(major + 1, stars = 0)` when `stars + 1 >= 5`, and sums `deploymentCost`; `mergeSlotsInBatch` sorts slot keys frontmost-first (descending `col`, ascending `row`) so the frontmost slot is kept `[merge.ts:canMerge]`, `[merge.ts:mergePair]`, `[merge.ts:mergeSlotsInBatch]`
+- `renderGameFrame` draws live combat units (Y-sorted ascending) only when `world.phase !== 'prep'` and prep castle defenders/placed batch units only when `world.phase === 'prep'`; `resolveUnitSpriteKey` picks tier-2 sprites for `major >= 2` and falls back to `'swarmer'` `[renderer.ts:renderGameFrame]`, `[renderer.ts:resolveUnitSpriteKey]`
+- `ThreeRenderer25D` maps 2D world coordinates to 3D via `x3 = wx * 0.04` and `z3 = (wy - (PLAY_TOP_Y + PLAY_BOTTOM_Y) * 0.5) * 0.04` with exact inverse in `screenToWorld`; caps `MAX_SHADOWS` at `320`; clamps DPR to `Math.min(window.devicePixelRatio || 1, 1.5)`, `zoomFactor >= 0.55`, aspect denominator `>= 1`, and `frameDt >= 0.001`; rebuilds prep slot meshes only when the batch `rows x cols` signature changes with `prepGridGroup.visible === (world.phase === 'prep')`; removes absent combat unit visuals and hides unused pooled meshes; shows combat HP bars only when `u.hp < u.maxHp || u.kind === 'spiky_boss' || u.kind === 'tank'` `[renderer3d.ts:SCALE]`, `[renderer3d.ts:MAX_SHADOWS]`, `[renderer3d.ts:ThreeRenderer25D.render]`, `[renderer3d.ts:ThreeRenderer25D.syncPrepGrid]`
+
+## Side Effects
+- `SoundEngine` lazily creates/resumes a browser `AudioContext`, mutates `lastPlayed`, and creates/starts/stops `OscillatorNode` and `GainNode` graphs on `ctx.destination` `[audio.ts:SoundEngine.ensureCtx]`, `[audio.ts:SoundEngine.play]`
+- `CameraController` methods mutate camera `x`, `zoom`, `targetX`, and `targetZoom` state `[camera.ts:CameraController.update]`
+- `mergeSlotsInBatch` mutates `batch.slots` in place, overwriting kept slot keys and deleting consumed slot keys `[merge.ts:mergeSlotsInBatch]`
+- `renderGameFrame` draws onto the caller's `CanvasRenderingContext2D` `[renderer.ts:renderGameFrame]`
+- `ThreeRenderer25D` attaches a `THREE.WebGLRenderer` to the canvas, creates offscreen `HTMLCanvasElement` textures (`createSoftGlowTexture`, `createBlurStreakTexture`, `createShadowTexture`, `getTierTexture`), fires async network requests via `GLTFLoader.loadAsync` for 19 `./assets/kenney/*.glb` models, queries DOM layout in `screenToWorld`, resizes/renders WebGL frames in `render`, and releases GPU resources in `dispose` `[renderer3d.ts:ThreeRenderer25D.constructor]`, `[renderer3d.ts:ThreeRenderer25D.render]`, `[renderer3d.ts:ThreeRenderer25D.screenToWorld]`, `[renderer3d.ts:ThreeRenderer25D.dispose]`
+
+## Verification
+- Run: `npm test`
