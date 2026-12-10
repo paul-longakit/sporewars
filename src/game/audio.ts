@@ -192,24 +192,28 @@ class SoundEngine {
         osc.start(now);
         osc.stop(now + 0.09);
         break;
-      case 'spirit':
+      case 'spirit': {
+        const pitch = 0.94 + Math.random() * 0.14;
         osc.type = 'sine';
-        osc.frequency.setValueAtTime(580, now);
-        osc.frequency.exponentialRampToValueAtTime(760, now + 0.09);
+        osc.frequency.setValueAtTime(580 * pitch, now);
+        osc.frequency.exponentialRampToValueAtTime(760 * pitch, now + 0.09);
         gain.gain.setValueAtTime(0.04 * vol, now);
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
         osc.start(now);
         osc.stop(now + 0.09);
         break;
-      case 'coin':
+      }
+      case 'coin': {
+        const pitch = 0.94 + Math.random() * 0.14;
         osc.type = 'sine';
-        osc.frequency.setValueAtTime(880, now);
-        osc.frequency.exponentialRampToValueAtTime(1180, now + 0.07);
+        osc.frequency.setValueAtTime(880 * pitch, now);
+        osc.frequency.exponentialRampToValueAtTime(1180 * pitch, now + 0.07);
         gain.gain.setValueAtTime(0.04 * vol, now);
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
         osc.start(now);
         osc.stop(now + 0.08);
         break;
+      }
       case 'wave':
         osc.type = 'triangle';
         osc.frequency.setValueAtTime(220, now);

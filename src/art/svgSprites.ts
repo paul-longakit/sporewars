@@ -16,6 +16,8 @@ export type SpriteKey =
   | 'proj_arrow'
   | 'proj_magic'
   | 'proj_acid'
+  | 'loot_coin'
+  | 'loot_spirit'
   | 'grass_tuft';
 
 export type SpriteAtlas = Partial<Record<SpriteKey, HTMLImageElement>>;
@@ -168,15 +170,27 @@ const RAW_SVGS: Record<SpriteKey, string> = {
     <line x1="64" y1="72" x2="70" y2="82" stroke="${INK}" stroke-width="4" stroke-linecap="round"/>
   `, 96, 96),
   proj_arrow: wrapStickerSvg(`
-    <line x1="8" y1="16" x2="32" y2="16" stroke="#78350f" stroke-width="3" stroke-linecap="round"/>
-    <polygon points="32,16 25,11 25,21" fill="#e2e8f0" stroke="${INK}" stroke-width="1.5"/>
-  `, 40, 32),
+    <path d="M8 12 L48 12" stroke="#92400e" stroke-width="4" stroke-linecap="round"/>
+    <path d="M12 12 L4 6 L14 9 Z" fill="#86efac" stroke="${INK}" stroke-width="1.6" stroke-linejoin="round"/>
+    <path d="M12 12 L4 18 L14 15 Z" fill="#dcfce7" stroke="${INK}" stroke-width="1.6" stroke-linejoin="round"/>
+    <polygon points="60,12 45,5 48,12 45,19" fill="#e2e8f0" stroke="${INK}" stroke-width="2" stroke-linejoin="round"/>
+  `, 64, 24),
   proj_magic: wrapStickerSvg(`
     <circle cx="18" cy="18" r="8" fill="#c084fc" stroke="#f3e8ff" stroke-width="2.5"/>
   `, 36, 36),
   proj_acid: wrapStickerSvg(`
     <circle cx="18" cy="18" r="8" fill="#84cc16" stroke="#ecfccb" stroke-width="2.5"/>
   `, 36, 36),
+  loot_coin: wrapStickerSvg(`
+    <circle cx="24" cy="24" r="16" fill="#f4c158" stroke="${INK}" stroke-width="3"/>
+    <circle cx="24" cy="24" r="10.5" fill="none" stroke="#faf6ee" stroke-width="2" stroke-dasharray="3.5 2.5"/>
+    <text x="24" y="29" text-anchor="middle" font-family="'Trebuchet MS', sans-serif" font-weight="800" font-size="16" fill="#5a3a26">C</text>
+  `, 48, 48),
+  loot_spirit: wrapStickerSvg(`
+    <circle cx="24" cy="24" r="15" fill="#7e4ea8" stroke="${INK}" stroke-width="2.8"/>
+    <polygon points="24,10 34,24 24,38 14,24" fill="#38bdf8" stroke="#faf6ee" stroke-width="2" stroke-linejoin="round"/>
+    <polygon points="24,15 29,24 24,33 19,24" fill="#e0f2fe"/>
+  `, 48, 48),
   grass_tuft: `<svg xmlns="http://www.w3.org/2000/svg" width="36" height="24" viewBox="0 0 36 24">
     <path d="M8 22 Q6 12 2 8 Q10 12 13 22 M16 22 Q17 10 18 4 Q20 12 21 22 M25 22 Q28 12 34 9 Q29 14 28 22" fill="none" stroke="#365e1e" stroke-width="2.5" stroke-linecap="round"/>
   </svg>`,

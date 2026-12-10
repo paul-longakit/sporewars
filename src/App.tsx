@@ -36,12 +36,13 @@ import { BottomBattleBar } from './ui/BottomBattleBar';
 import { BottomPrepBar } from './ui/BottomPrepBar';
 import { ConfirmModal } from './ui/ConfirmModal';
 import { DevDrawer } from './ui/DevDrawer';
+import { HudFxCanvas, type HudFxController } from './ui/HudFxCanvas';
 import { MainMenu } from './ui/MainMenu';
 import { PauseSettingsModal } from './ui/PauseSettingsModal';
 import { ResultOverlay } from './ui/ResultOverlay';
 import { RotateOverlay } from './ui/RotateOverlay';
 import { StageSelectModal } from './ui/StageSelectModal';
-import { TopBar } from './ui/TopBar';
+import { TopBar, type PillArrivalPulse } from './ui/TopBar';
 import { UpgradesModal } from './ui/UpgradesModal';
 import { WoodlandSvgDefs } from './ui/woodlandSvg';
 
@@ -117,7 +118,9 @@ function buildHudSnapshot(
   save: SporewarsSave,
   camera: CameraController,
   vw: number,
-  vh: number
+  vh: number,
+  pendingCoins = 0,
+  pendingSpirits = 0
 ): HudSnapshot {
   let aliveMushrooms = 0;
   let aliveBugs = 0;
@@ -139,8 +142,8 @@ function buildHudSnapshot(
     highestLevelCleared: save.highestLevelCleared,
     fortressHp: world.fortressHp,
     fortressMaxHp: world.fortressMaxHp,
-    spirits: save.spirits,
-    coins: save.coins,
+    spirits: Math.max(0, save.spirits - pendingSpirits),
+    coins: Math.max(0, save.coins - pendingCoins),
     nextBatchTimer: world.nextBatchTimer,
     deployInterval: world.deployInterval,
     pendingBatches: world.getPendingBatchCount(),
@@ -231,6 +234,14 @@ export const App: React.FC = () => {
   const mergeVersionRef = useRef(0);
   const highlightedSlotsRef = useRef<Set<string>>(new Set());
 
+  const coinPillRef = useRef<HTMLSpanElement | null>(null);
+  const spiritPillRef = useRef<HTMLSpanElement | null>(null);
+  const hudFxRef = useRef<HudFxController | null>(null);
+  const pendingCoinsRef = useRef(0);
+  const pendingSpiritsRef = useRef(0);
+  const [coinArrival, setCoinArrival] = useState<PillArrivalPulse>({ seq: 0, delta: 0 });
+  const [spiritArrival, setSpiritArrival] = useState<PillArrivalPulse>({ seq: 0, delta: 0 });
+
   const [ready, setReady] = useState(false);
   const [runMode, setRunMode] = useState<'host' | 'mock'>('mock');
   const [screen, setScreen] = useState<'menu' | 'playing'>('menu');
@@ -288,11 +299,56 @@ export const App: React.FC = () => {
     const vh = canvas?.clientHeight || window.innerHeight;
     mergeableSlotsRef.current = computeMergeableSlots(saveRef.current.batches);
     mergeVersionRef.current += 1;
-    const next = buildHudSnapshot(worldRef.current, saveRef.current, cameraRef.current, vw, vh);
+    const next = buildHudSnapshot(
+      worldRef.current,
+      saveRef.current,
+      cameraRef.current,
+      vw,
+      vh,
+      pendingCoinsRef.current,
+      pendingSpiritsRef.current
+    );
     lastHudRef.current = next;
     setHud(next);
     setVersionTick((v) => v + 1);
   }, []);
+
+  const flushPendingLoot = useCallback((clearFx = false) => {
+    pendingCoinsRef.current = 0;
+    pendingSpiritsRef.current = 0;
+    if (clearFx) {
+      hudFxRef.current?.clear();
+    }
+  }, []);
+
+  const handleLootArrive = useCallback(
+    (kind: 'coin' | 'spirit', amount: number) => {
+      if (kind === 'coin') {
+        pendingCoinsRef.current = Math.max(0, pendingCoinsRef.current - amount);
+        setCoinArrival((prev) => ({ seq: prev.seq + 1, delta: amount }));
+        soundEngine.play('coin');
+      } else {
+        pendingSpiritsRef.current = Math.max(0, pendingSpiritsRef.current - amount);
+        setSpiritArrival((prev) => ({ seq: prev.seq + 1, delta: amount }));
+        soundEngine.play('spirit');
+      }
+      const canvas = canvasRef.current;
+      const vw = canvas?.clientWidth || window.innerWidth;
+      const vh = canvas?.clientHeight || window.innerHeight;
+      const next = buildHudSnapshot(
+        worldRef.current,
+        saveRef.current,
+        cameraRef.current,
+        vw,
+        vh,
+        pendingCoinsRef.current,
+        pendingSpiritsRef.current
+      );
+      lastHudRef.current = next;
+      setHud(next);
+    },
+    []
+  );
 
   useEffect(() => {
     let mounted = true;
@@ -379,6 +435,12 @@ export const App: React.FC = () => {
           world.step(rawDt);
         }
 
+        const spawned = world.drainSpawnedLoot();
+        for (const item of spawned) {
+          if (item.kind === 'coin') pendingCoinsRef.current += item.amount;
+          else pendingSpiritsRef.current += item.amount;
+        }
+
         const activeBoss = world.getActiveBoss();
         if (!hadBossRef.current && activeBoss !== null) {
           hadBossRef.current = true;
@@ -388,9 +450,12 @@ export const App: React.FC = () => {
         }
 
         if (world.phase !== 'battle') {
+          flushPendingLoot(false);
           saveSystem.save();
           syncHud();
         }
+      } else if ((world.phase === 'victory' || world.phase === 'defeat') && !uiPausedRef.current) {
+        world.stepVisuals(rawDt);
       }
 
       let panDir: -1 | 0 | 1 = edgePanRef.current;
@@ -415,12 +480,46 @@ export const App: React.FC = () => {
         mergeVersion: mergeVersionRef.current,
       });
 
+      const launched = world.drainLaunchedLoot();
+      if (launched.length > 0) {
+        const r3d = renderer3dRef.current;
+        const fxCtrl = hudFxRef.current;
+        if (r3d && fxCtrl && screenRef.current === 'playing') {
+          for (const item of launched) {
+            const pt = r3d.worldToScreen(item.x, item.y, item.z);
+            const sx = pt ? Math.max(16, Math.min(cw - 16, pt.x)) : cw * 0.5;
+            const sy = pt ? Math.max(48, Math.min(ch - 16, pt.y)) : ch * 0.5;
+            fxCtrl.launchLoot(item.kind, item.amount, sx, sy);
+          }
+        } else {
+          for (const item of launched) {
+            if (item.kind === 'coin') {
+              pendingCoinsRef.current = Math.max(0, pendingCoinsRef.current - item.amount);
+            } else {
+              pendingSpiritsRef.current = Math.max(0, pendingSpiritsRef.current - item.amount);
+            }
+          }
+        }
+      }
+
+      if (screenRef.current === 'playing' && !uiPausedRef.current) {
+        hudFxRef.current?.render(rawDt, world, renderer3dRef.current, save.settings.showFloatingNumbers);
+      }
+
       if (screenRef.current === 'menu' || uiPausedRef.current) return;
 
       if (world.phase === 'prep') {
         if (Math.abs(camera.x - lastHudCamX) > 0.5) {
           lastHudCamX = camera.x;
-          const next = buildHudSnapshot(world, save, camera, cw, ch);
+          const next = buildHudSnapshot(
+            world,
+            save,
+            camera,
+            cw,
+            ch,
+            pendingCoinsRef.current,
+            pendingSpiritsRef.current
+          );
           if (!isHudSnapshotEqual(lastHudRef.current, next)) {
             lastHudRef.current = next;
             setHud(next);
@@ -431,7 +530,15 @@ export const App: React.FC = () => {
         if (hudAccum >= 0.1) {
           hudAccum = 0;
           lastHudCamX = camera.x;
-          const next = buildHudSnapshot(world, save, camera, cw, ch);
+          const next = buildHudSnapshot(
+            world,
+            save,
+            camera,
+            cw,
+            ch,
+            pendingCoinsRef.current,
+            pendingSpiritsRef.current
+          );
           if (!isHudSnapshotEqual(lastHudRef.current, next)) {
             lastHudRef.current = next;
             setHud(next);
@@ -442,7 +549,7 @@ export const App: React.FC = () => {
 
     rafId = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(rafId);
-  }, [ready, layout.isPhone, showRibbon, syncHud]);
+  }, [ready, layout.isPhone, showRibbon, syncHud, flushPendingLoot]);
 
   const spendBudget = useCallback((cost: number): boolean => {
     const save = saveRef.current;
@@ -695,11 +802,12 @@ export const App: React.FC = () => {
 
   const handleReturnToPrep = useCallback(() => {
     hadBossRef.current = false;
+    flushPendingLoot(true);
     worldRef.current.abortToPrep();
     cameraRef.current.focusPrepCourtyard(saveRef.current.batches.length);
     saveSystem.save();
     syncHud();
-  }, [syncHud]);
+  }, [syncHud, flushPendingLoot]);
 
   const handleReplayStage = useCallback(() => {
     const save = saveRef.current;
@@ -718,6 +826,7 @@ export const App: React.FC = () => {
 
   const handleQuitToMenu = useCallback(() => {
     hadBossRef.current = false;
+    flushPendingLoot(true);
     setConfirmAction(null);
     setPauseSettingsOpen(false);
     setUpgradesOpen(false);
@@ -726,7 +835,7 @@ export const App: React.FC = () => {
     setScreen('menu');
     saveSystem.save();
     syncHud();
-  }, [syncHud]);
+  }, [syncHud, flushPendingLoot]);
 
   const handleToggleMute = useCallback(() => {
     const save = saveRef.current;
@@ -825,11 +934,21 @@ export const App: React.FC = () => {
 
       {screen === 'playing' && (
         <>
+          <HudFxCanvas
+            coinPillRef={coinPillRef}
+            spiritPillRef={spiritPillRef}
+            onArrive={handleLootArrive}
+            controllerRef={hudFxRef}
+          />
           <TopBar
             hud={hud}
             layoutMode={layout.layoutMode}
             isFullscreen={isFullscreen}
             canFullscreen={canFullscreen}
+            coinPillRef={coinPillRef}
+            spiritPillRef={spiritPillRef}
+            coinArrival={coinArrival}
+            spiritArrival={spiritArrival}
             onToggleMute={handleToggleMute}
             onToggleSpeed={handleToggleSpeed}
             onToggleFullscreen={toggleFullscreen}

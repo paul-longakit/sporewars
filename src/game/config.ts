@@ -232,3 +232,29 @@ export function getExpandRowsCost(currentRows: number): number {
 export function getExpandColsCost(currentCols: number): number {
   return Math.round(35 + (currentCols - 4) * 20);
 }
+
+export interface EntityAnimProfile {
+  breathRate: number;
+  breathAmp: number;
+  strideFreq: number;
+  walkHop: number;
+  walkTilt: number;
+  walkSquash: number;
+  knockbackResist: number;
+  attackKbForce: number;
+  aimWindupSec: number;
+}
+
+export const ENTITY_ANIM_PROFILES: Record<UnitKind | EnemyKind, EntityAnimProfile> = {
+  swordsman:  { breathRate: 3.1, breathAmp: 0.048, strideFreq: 11.2, walkHop: 0.120, walkTilt: 0.11, walkSquash: 0.10, knockbackResist: 0.15, attackKbForce: 115, aimWindupSec: 0 },
+  archer:     { breathRate: 2.9, breathAmp: 0.045, strideFreq: 10.6, walkHop: 0.110, walkTilt: 0.10, walkSquash: 0.09, knockbackResist: 0.10, attackKbForce: 125, aimWindupSec: 0.16 },
+  knight:     { breathRate: 2.4, breathAmp: 0.036, strideFreq:  8.2, walkHop: 0.075, walkTilt: 0.08, walkSquash: 0.08, knockbackResist: 0.55, attackKbForce: 165, aimWindupSec: 0 },
+  swarmer:    { breathRate: 4.2, breathAmp: 0.050, strideFreq: 14.5, walkHop: 0.065, walkTilt: 0.07, walkSquash: 0.08, knockbackResist: 0.00, attackKbForce:  85, aimWindupSec: 0 },
+  tank:       { breathRate: 2.1, breathAmp: 0.032, strideFreq:  6.4, walkHop: 0.045, walkTilt: 0.05, walkSquash: 0.07, knockbackResist: 0.78, attackKbForce: 140, aimWindupSec: 0 },
+  acid:       { breathRate: 3.3, breathAmp: 0.055, strideFreq:  9.6, walkHop: 0.060, walkTilt: 0.07, walkSquash: 0.08, knockbackResist: 0.15, attackKbForce: 105, aimWindupSec: 0 },
+  spiky_boss: { breathRate: 1.8, breathAmp: 0.035, strideFreq:  5.2, walkHop: 0.040, walkTilt: 0.04, walkSquash: 0.06, knockbackResist: 0.90, attackKbForce: 210, aimWindupSec: 0 },
+};
+
+export const WALL_ARCHER_AIM_WINDUP_SEC = 0.16;
+export const WALL_ARCHER_KB_FORCE = 115;
+export const TOWER_MAGE_KB_FORCE = 145;

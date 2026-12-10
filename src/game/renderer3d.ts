@@ -4,6 +4,7 @@ import type { SpriteAtlas, SpriteKey } from '../art/svgSprites';
 import type { CameraController } from './camera';
 import {
   CASTLE_WALL_X,
+  ENTITY_ANIM_PROFILES,
   PLAY_BOTTOM_Y,
   PLAY_TOP_Y,
   WORLD_HEIGHT,
@@ -15,7 +16,7 @@ import type { GraphicsQuality, SporewarsSave } from './types';
 const SCALE = 0.04;
 const TILE = 3.2;
 const CENTER_WORLD_Y = (PLAY_TOP_Y + PLAY_BOTTOM_Y) * 0.5; // 370
-const MAX_SHADOWS = 320;
+const MAX_SHADOWS = 512;
 
 function toX3(wx: number): number {
   return wx * SCALE;
@@ -142,6 +143,8 @@ export class ThreeRenderer25D {
   private readonly hpGeo = new THREE.PlaneGeometry(1.1, 0.14);
   private readonly tierGeo = new THREE.PlaneGeometry(0.9, 0.42);
   private readonly projGeo = new THREE.PlaneGeometry(1, 0.45);
+  private readonly arrowGeo = new THREE.PlaneGeometry(1.55, 0.58);
+  private readonly lootGeo = new THREE.PlaneGeometry(1, 1);
   private readonly trailGeo = new THREE.PlaneGeometry(0.9, 0.9);
   private readonly burstGeo = new THREE.PlaneGeometry(1, 1);
   private readonly acidGeo = new THREE.CircleGeometry(1, 16);
@@ -149,6 +152,7 @@ export class ThreeRenderer25D {
 
   private readonly tmpNdc = new THREE.Vector2();
   private readonly tmpHit = new THREE.Vector3();
+  private readonly tmpProj = new THREE.Vector3();
   private readonly seenIds = new Set<number>();
 
   private readonly shadowInstanced: THREE.InstancedMesh;
@@ -156,9 +160,14 @@ export class ThreeRenderer25D {
 
   private readonly combatVisuals = new Map<number, BillboardVisual>();
   private readonly freeCombatVisuals: BillboardVisual[] = [];
+  private readonly dyingVisuals: BillboardVisual[] = [];
   private readonly prepVisuals: BillboardVisual[] = [];
   private readonly defenderVisuals: BillboardVisual[] = [];
   private readonly projMeshes: THREE.Mesh[] = [];
+  private readonly arrowMeshes: THREE.Mesh[] = [];
+  private readonly stuckArrowMeshes: THREE.Mesh[] = [];
+  private readonly lootMeshes: THREE.Mesh[] = [];
+  private readonly lootAuraMeshes: THREE.Mesh[] = [];
   private readonly trailMeshes: THREE.Mesh[] = [];
   private readonly burstMeshes: THREE.Mesh[] = [];
   private readonly acidMeshes: THREE.Mesh[] = [];
@@ -181,6 +190,7 @@ export class ThreeRenderer25D {
 
   private lastFrameTime = performance.now();
   private smoothFps = 60;
+  private animClock = 0;
 
   constructor(canvas: HTMLCanvasElement, atlas: SpriteAtlas) {
     this.renderer = new THREE.WebGLRenderer({
@@ -695,6 +705,18 @@ export class ThreeRenderer25D {
     };
   }
 
+  worldToScreen(wx: number, wy: number, wz = 0): { x: number; y: number } | null {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    this.tmpProj.set(toX3(wx), wz * SCALE, toZ3(wy));
+    this.tmpProj.project(this.camera);
+    if (this.tmpProj.z > 1) return null;
+    return {
+      x: rect.left + (this.tmpProj.x * 0.5 + 0.5) * rect.width,
+      y: rect.top + (-this.tmpProj.y * 0.5 + 0.5) * rect.height,
+    };
+  }
+
   setQuality(setting: GraphicsQuality, isPhone: boolean): void {
     const resolved: 'high' | 'medium' | 'low' =
       setting === 'auto' ? (isPhone ? 'medium' : 'high') : setting;
@@ -734,6 +756,7 @@ export class ThreeRenderer25D {
     const frameDt = Math.max(0.001, (now - this.lastFrameTime) / 1000);
     this.lastFrameTime = now;
     this.smoothFps = this.smoothFps * 0.9 + (1 / frameDt) * 0.1;
+    this.animClock += Math.min(0.05, frameDt);
 
     const maxRows = Math.max(5, ...prep.save.batches.map((b) => b.rows));
     if (
@@ -794,7 +817,12 @@ export class ThreeRenderer25D {
           const z3 = toZ3(pos.y);
           vis.group.position.set(x3, 0.04, z3);
           const s = u.kind === 'knight' ? 2.3 : 1.95;
-          vis.plane.scale.set(s, s, 1);
+          const profile = ENTITY_ANIM_PROFILES[u.kind];
+          const phase = (bIdx * 31 + r * 7 + c * 13) * 0.85;
+          const breath = Math.sin(this.animClock * profile.breathRate + phase) * profile.breathAmp;
+          vis.plane.scale.set(s * (1 - breath * 0.6), s * (1 + breath), 1);
+          vis.plane.rotation.z = 0;
+          vis.mat.color.setHex(0xffffff);
           vis.aura.visible = u.major >= 2;
           vis.aura.scale.setScalar(s * 0.9);
           pushShadow(x3, z3, s * 0.55);
@@ -815,14 +843,34 @@ export class ThreeRenderer25D {
 
     // 2. Castle defenders (Wall Archers on East rampart; Tower Mages on North towers)
     let defIdx = 0;
-    const drawDefender = (kind: 'wall_archer' | 'tower_mage', wx: number, wy: number, wz: number, lunge: number) => {
+    const drawDefender = (
+      kind: 'wall_archer' | 'tower_mage',
+      wx: number,
+      wy: number,
+      wz: number,
+      lunge: number,
+      animTime: number,
+      aimProgress: number
+    ) => {
       if (!this.defenderVisuals[defIdx]) {
         this.defenderVisuals[defIdx] = this.createBillboardVisual(false);
       }
       const vis = this.defenderVisuals[defIdx++];
       vis.group.visible = true;
-      vis.group.position.set(toX3(wx) + lunge * 0.18, wz, toZ3(wy));
-      vis.plane.scale.set(1.9, 1.9, 1);
+      const aimEase = aimProgress > 0 ? 1 - (1 - aimProgress) * (1 - aimProgress) : 0;
+      const breath = Math.sin(animTime * 2.8) * 0.04;
+      vis.group.position.set(
+        toX3(wx) + lunge * 0.16 - aimEase * 0.08,
+        wz,
+        toZ3(wy)
+      );
+      vis.plane.scale.set(
+        1.9 * (1 - breath * 0.6) * (1 + 0.05 * aimEase),
+        1.9 * (1 + breath) * (1 - 0.06 * aimEase),
+        1
+      );
+      vis.plane.rotation.z = kind === 'wall_archer' ? 0.24 * aimEase + lunge * 0.08 : lunge * 0.08;
+      vis.mat.color.setHex(0xffffff);
       if (vis.lastKey !== kind) {
         vis.mat.map = this.spriteTextures.get(kind) ?? null;
         vis.mat.needsUpdate = true;
@@ -839,20 +887,26 @@ export class ThreeRenderer25D {
           CENTER_WORLD_Y -
           rampartSpanWorld +
           (2 * rampartSpanWorld * (i + 0.5)) / Math.max(1, waCount);
-        drawDefender('wall_archer', CASTLE_WALL_X + 10, y, 4.1, 0);
+        drawDefender('wall_archer', CASTLE_WALL_X + 10, y, 4.1, 0, this.animClock + i * 1.1, 0);
       }
       const tmCount = prep.save.castleUpgrades.towerMages;
       for (let i = 0; i < tmCount; i++) {
-        drawDefender('tower_mage', CASTLE_WALL_X + 10 - i * 110, northTowerWorldY, 6.2, 0);
+        drawDefender('tower_mage', CASTLE_WALL_X + 10 - i * 110, northTowerWorldY, 6.2, 0, this.animClock + i * 1.4, 0);
       }
     } else {
       for (const d of world.defenders) {
+        const aimProgress =
+          d.aimDuration > 0 && d.aimTime > 0
+            ? Math.max(0, Math.min(1, 1 - d.aimTime / d.aimDuration))
+            : 0;
         drawDefender(
           d.kind,
           d.x + 6,
           d.kind === 'tower_mage' ? northTowerWorldY : d.y,
           d.kind === 'wall_archer' ? 4.1 : 6.2,
-          d.lunge
+          d.lunge,
+          d.animTime,
+          aimProgress
         );
       }
     }
@@ -874,11 +928,45 @@ export class ThreeRenderer25D {
           this.combatVisuals.set(u.id, vis);
         }
         vis.group.visible = true;
-        const hop = Math.abs(Math.sin(u.walkPhase)) * 0.08;
-        const lungeX = (u.team === 'mushroom' ? 1 : -1) * u.lunge * 0.24;
-        const x3 = toX3(u.x) + lungeX;
+        const profile = ENTITY_ANIM_PROFILES[u.kind];
+        const facing = u.team === 'mushroom' ? 1 : -1;
+        const idleW = 1 - u.moveBlend;
+        const walkW = u.moveBlend;
+
+        const breath = Math.sin(u.animTime * profile.breathRate) * profile.breathAmp * idleW;
+
+        const strideSin = Math.sin(u.walkPhase);
+        const strideBounce = Math.abs(strideSin);
+        const hop = strideBounce * profile.walkHop * walkW;
+        const footImpact = Math.pow(1 - strideBounce, 3);
+        const walkSy =
+          1 + (-footImpact * profile.walkSquash + strideBounce * profile.walkSquash * 0.55) * walkW;
+        const walkSx = 1 / Math.sqrt(Math.max(0.7, walkSy));
+        const walkRoll = (strideSin * profile.walkTilt - facing * 0.045) * walkW;
+
+        const aimProgress =
+          u.aimDuration > 0 && u.aimTime > 0
+            ? Math.max(0, Math.min(1, 1 - u.aimTime / u.aimDuration))
+            : 0;
+        const aimEase = aimProgress > 0 ? 1 - (1 - aimProgress) * (1 - aimProgress) : 0;
+        const aimRoll = facing * 0.24 * aimEase;
+        const aimOffsetX = -facing * 0.09 * aimEase;
+        const aimSx = 1 + 0.05 * aimEase;
+        const aimSy = 1 - 0.06 * aimEase;
+
+        const lungeOffsetX = facing * u.lunge * (u.role === 'melee' ? 0.28 : 0.14);
+        const lungeRoll = u.role === 'melee' ? -facing * 0.22 * u.lunge : facing * 0.1 * u.lunge;
+        const lungeStretch = u.role === 'melee' ? 0.07 * u.lunge : 0.05 * u.lunge;
+
+        const recoilOffsetX = u.hitDirX * 0.24 * u.hitRecoil;
+        const recoilRoll = -u.hitDirX * 0.26 * u.hitRecoil;
+        const recoilSx = 1 + 0.16 * u.hitRecoil;
+        const recoilSy = 1 - 0.14 * u.hitRecoil;
+
+        const x3 = toX3(u.x) + lungeOffsetX + aimOffsetX + recoilOffsetX;
         const z3 = toZ3(u.y);
-        vis.group.position.set(x3, 0.02 + hop, z3);
+        const y3 = 0.02 + hop + (u.role === 'ranged' ? u.lunge * 0.05 : 0);
+        vis.group.position.set(x3, y3, z3);
 
         const s =
           u.kind === 'spiky_boss'
@@ -890,10 +978,15 @@ export class ThreeRenderer25D {
             : u.kind === 'knight'
             ? 2.45
             : 2.05;
-        vis.plane.scale.set(s, s, 1);
+        const finalSx =
+          s * (1 - breath * 0.6) * walkSx * aimSx * recoilSx * (1 + lungeStretch);
+        const finalSy =
+          s * (1 + breath) * walkSy * aimSy * recoilSy * (1 - lungeStretch * 0.4);
+        vis.plane.scale.set(finalSx, finalSy, 1);
+        vis.plane.rotation.z = walkRoll + aimRoll + lungeRoll + recoilRoll;
         vis.aura.visible = u.team === 'mushroom' && u.major >= 2;
         vis.aura.scale.setScalar(s * 0.9);
-        pushShadow(x3, z3, s * 0.55);
+        pushShadow(x3, z3, s * 0.55 * Math.max(0.55, 1 - hop * 0.5));
 
         const sk = resolveUnitSpriteKey(u.kind, u.major);
         if (vis.lastKey !== sk) {
@@ -901,7 +994,11 @@ export class ThreeRenderer25D {
           vis.mat.needsUpdate = true;
           vis.lastKey = sk;
         }
-        vis.mat.color.setHex(u.hitFlash > 0 ? 0xffffff : 0xf4f4f5);
+        if (u.hitFlash > 0) {
+          vis.mat.color.setHex(u.team === 'bug' ? 0xff9480 : 0xffb4a2);
+        } else {
+          vis.mat.color.setHex(0xffffff);
+        }
 
         const showHp = u.hp < u.maxHp || u.kind === 'spiky_boss' || u.kind === 'tank';
         vis.hpBg.visible = showHp;
@@ -933,13 +1030,152 @@ export class ThreeRenderer25D {
       }
     }
 
+    if (!isPrep) {
+      this.syncDyingUnits(world, pushShadow);
+      this.syncLootDrops(world, pushShadow);
+    } else {
+      for (const dv of this.dyingVisuals) dv.group.visible = false;
+      for (const lm of this.lootMeshes) lm.visible = false;
+      for (const la of this.lootAuraMeshes) la.visible = false;
+    }
+
     this.shadowInstanced.count = shadowIdx;
     this.shadowInstanced.instanceMatrix.needsUpdate = true;
 
     this.syncProjectiles(world);
+    this.syncStuckArrows(world);
     this.syncEffects(world);
 
     this.renderer.render(this.scene, this.camera);
+  }
+
+  private syncDyingUnits(
+    world: BattleWorld,
+    pushShadow: (x: number, z: number, scale: number) => void
+  ): void {
+    let idx = 0;
+    for (const d of world.dyingUnits) {
+      if (!this.dyingVisuals[idx]) {
+        const dv = this.createBillboardVisual(false);
+        dv.mat.alphaTest = 0.04;
+        this.dyingVisuals[idx] = dv;
+      }
+      const vis = this.dyingVisuals[idx++];
+      vis.group.visible = true;
+
+      const t = Math.min(1, d.age / Math.max(0.01, d.duration));
+      const tipT = Math.min(1, t / 0.55);
+      const tipEase = 1 - Math.pow(1 - tipT, 3);
+      const opacity = t < 0.55 ? 1 : Math.max(0, 1 - (t - 0.55) / 0.45);
+      const scaleFade = t < 0.55 ? 1 : 1 - ((t - 0.55) / 0.45) * 0.18;
+
+      const s =
+        d.kind === 'spiky_boss'
+          ? 3.7
+          : d.kind === 'tank'
+          ? 2.7
+          : d.kind === 'acid'
+          ? 2.4
+          : d.kind === 'knight'
+          ? 2.45
+          : 2.05;
+
+      const x3 = toX3(d.x);
+      const z3 = toZ3(d.y);
+      vis.group.position.set(x3, Math.max(0.02, d.z * SCALE), z3);
+      vis.plane.rotation.z = d.fallRollSign * 1.44 * tipEase;
+      vis.plane.scale.set(s * scaleFade, s * scaleFade, 1);
+      vis.mat.opacity = opacity;
+      vis.mat.color.setHex(t < 0.18 ? 0xff9480 : 0xe2e8f0);
+
+      const sk = resolveUnitSpriteKey(d.kind, d.major);
+      if (vis.lastKey !== sk) {
+        vis.mat.map = this.spriteTextures.get(sk) ?? null;
+        vis.mat.needsUpdate = true;
+        vis.lastKey = sk;
+      }
+      pushShadow(x3, z3, s * 0.5 * opacity);
+    }
+    for (let i = idx; i < this.dyingVisuals.length; i++) {
+      this.dyingVisuals[i].group.visible = false;
+    }
+  }
+
+  private syncLootDrops(
+    world: BattleWorld,
+    pushShadow: (x: number, z: number, scale: number) => void
+  ): void {
+    let idx = 0;
+    for (const drop of world.lootDrops) {
+      if (!this.lootMeshes[idx]) {
+        const m = new THREE.Mesh(
+          this.lootGeo,
+          new THREE.MeshBasicMaterial({
+            transparent: true,
+            alphaTest: 0.1,
+            depthWrite: false,
+            side: THREE.DoubleSide,
+          })
+        );
+        m.rotation.x = -0.32;
+        this.scene.add(m);
+        this.lootMeshes[idx] = m;
+
+        const a = new THREE.Mesh(
+          this.lootGeo,
+          new THREE.MeshBasicMaterial({
+            map: this.glowTex,
+            transparent: true,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          })
+        );
+        a.rotation.x = -0.32;
+        this.scene.add(a);
+        this.lootAuraMeshes[idx] = a;
+      }
+
+      const m = this.lootMeshes[idx];
+      const a = this.lootAuraMeshes[idx];
+      idx++;
+
+      m.visible = true;
+      a.visible = true;
+
+      const x3 = toX3(drop.x);
+      const z3 = toZ3(drop.y);
+      const y3 = Math.max(0.32, drop.z * SCALE + 0.32);
+      m.position.set(x3, y3, z3);
+      a.position.set(x3, y3, z3 - 0.03);
+
+      const mat = m.material as THREE.MeshBasicMaterial;
+      const aMat = a.material as THREE.MeshBasicMaterial;
+      const key = drop.kind === 'coin' ? 'loot_coin' : 'loot_spirit';
+      const tex = this.spriteTextures.get(key) ?? null;
+      if (mat.map !== tex) {
+        mat.map = tex;
+        mat.needsUpdate = true;
+      }
+
+      if (drop.kind === 'coin') {
+        const spinX = 0.25 + 0.75 * Math.abs(Math.cos(drop.spinPhase));
+        m.scale.set(0.85 * spinX, 0.85, 1);
+        a.scale.setScalar(1.25 + Math.sin(drop.age * 8) * 0.12);
+        aMat.color.setHex(0xfacc15);
+        aMat.opacity = 0.38;
+        pushShadow(x3, z3, 0.36 * Math.max(0.5, 1 - drop.z * 0.004));
+      } else {
+        const pulse = 0.95 + Math.sin(drop.spinPhase) * 0.12;
+        m.scale.set(0.95 * pulse, 0.95 * pulse, 1);
+        a.scale.setScalar(1.55 * pulse);
+        aMat.color.setHex(0x38bdf8);
+        aMat.opacity = 0.55;
+      }
+    }
+    for (let i = idx; i < this.lootMeshes.length; i++) {
+      this.lootMeshes[i].visible = false;
+      this.lootAuraMeshes[i].visible = false;
+    }
   }
 
   private updateTierBadge(vis: BillboardVisual, label: string): void {
@@ -968,9 +1204,67 @@ export class ThreeRenderer25D {
 
   private syncProjectiles(world: BattleWorld): void {
     let pIdx = 0;
+    let aIdx = 0;
     let tIdx = 0;
 
     for (const p of world.projectiles) {
+      if (p.kind === 'arrow') {
+        if (!this.arrowMeshes[aIdx]) {
+          const m = new THREE.Mesh(
+            this.arrowGeo,
+            new THREE.MeshBasicMaterial({
+              map: this.spriteTextures.get('proj_arrow') ?? null,
+              transparent: true,
+              alphaTest: 0.1,
+              depthWrite: false,
+              side: THREE.DoubleSide,
+            })
+          );
+          m.rotation.x = -0.32;
+          this.scene.add(m);
+          this.arrowMeshes[aIdx] = m;
+        }
+        const am = this.arrowMeshes[aIdx++];
+        am.visible = true;
+        am.position.set(toX3(p.x), p.z * SCALE, toZ3(p.y));
+        const dx = p.x - p.prevX;
+        const dy = p.y - p.prevY;
+        const dz = p.z - p.prevZ;
+        if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) > 0.001) {
+          am.rotation.z = Math.atan2(dz - dy * 0.45, dx);
+        } else {
+          am.rotation.z = Math.atan2(-p.vy * 0.45, p.vx);
+        }
+
+        const trailStart = Math.max(0, p.trail.length - 4);
+        for (let i = trailStart; i < p.trail.length - 1; i++) {
+          const pt = p.trail[i];
+          if (!this.trailMeshes[tIdx]) {
+            const tm = new THREE.Mesh(
+              this.trailGeo,
+              new THREE.MeshBasicMaterial({
+                map: this.glowTex,
+                transparent: true,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false,
+              })
+            );
+            tm.rotation.x = -0.32;
+            this.scene.add(tm);
+            this.trailMeshes[tIdx] = tm;
+          }
+          const tm = this.trailMeshes[tIdx++];
+          const frac = (i - trailStart + 1) / Math.max(1, p.trail.length - trailStart);
+          tm.visible = true;
+          tm.position.set(toX3(pt.x), pt.z * SCALE, toZ3(pt.y));
+          tm.scale.setScalar(0.18 + frac * 0.16);
+          const tMat = tm.material as THREE.MeshBasicMaterial;
+          tMat.color.setHex(0xfef9c3);
+          tMat.opacity = frac * 0.28;
+        }
+        continue;
+      }
+
       if (!this.projMeshes[pIdx]) {
         const m = new THREE.Mesh(
           this.projGeo,
@@ -990,10 +1284,8 @@ export class ThreeRenderer25D {
       pm.visible = true;
       pm.position.set(toX3(p.x), p.z * SCALE, toZ3(p.y));
       pm.rotation.z = Math.atan2(-p.vy, p.vx);
-      const streakLen = p.kind === 'arrow' ? 3.4 : 2.6;
-      pm.scale.set(streakLen, p.kind === 'arrow' ? 0.55 : 0.95, 1);
-      const colorHex =
-        p.kind === 'arrow' ? 0xfef08a : p.kind === 'magic' ? 0xd8b4fe : 0xbef264;
+      pm.scale.set(2.6, 0.95, 1);
+      const colorHex = p.kind === 'magic' ? 0xd8b4fe : 0xbef264;
       (pm.material as THREE.MeshBasicMaterial).color.setHex(colorHex);
 
       for (let i = 0; i < p.trail.length - 1; i++) {
@@ -1024,7 +1316,37 @@ export class ThreeRenderer25D {
     }
 
     for (let i = pIdx; i < this.projMeshes.length; i++) this.projMeshes[i].visible = false;
+    for (let i = aIdx; i < this.arrowMeshes.length; i++) this.arrowMeshes[i].visible = false;
     for (let i = tIdx; i < this.trailMeshes.length; i++) this.trailMeshes[i].visible = false;
+  }
+
+  private syncStuckArrows(world: BattleWorld): void {
+    let idx = 0;
+    for (const sa of world.stuckArrows) {
+      if (!this.stuckArrowMeshes[idx]) {
+        const m = new THREE.Mesh(
+          this.arrowGeo,
+          new THREE.MeshBasicMaterial({
+            map: this.spriteTextures.get('proj_arrow') ?? null,
+            transparent: true,
+            alphaTest: 0.05,
+            depthWrite: false,
+            side: THREE.DoubleSide,
+          })
+        );
+        m.rotation.x = -0.32;
+        this.scene.add(m);
+        this.stuckArrowMeshes[idx] = m;
+      }
+      const sm = this.stuckArrowMeshes[idx++];
+      sm.visible = true;
+      sm.position.set(toX3(sa.x), sa.z * SCALE, toZ3(sa.y));
+      sm.rotation.z = sa.pitchZ;
+      (sm.material as THREE.MeshBasicMaterial).opacity = Math.max(0, sa.life / sa.maxLife);
+    }
+    for (let i = idx; i < this.stuckArrowMeshes.length; i++) {
+      this.stuckArrowMeshes[i].visible = false;
+    }
   }
 
   private syncEffects(world: BattleWorld): void {
@@ -1090,6 +1412,8 @@ export class ThreeRenderer25D {
     this.hpGeo.dispose();
     this.tierGeo.dispose();
     this.projGeo.dispose();
+    this.arrowGeo.dispose();
+    this.lootGeo.dispose();
     this.trailGeo.dispose();
     this.burstGeo.dispose();
     this.acidGeo.dispose();
@@ -1114,10 +1438,15 @@ export class ThreeRenderer25D {
     };
     for (const v of this.combatVisuals.values()) disposeVisual(v);
     for (const v of this.freeCombatVisuals) disposeVisual(v);
+    for (const v of this.dyingVisuals) disposeVisual(v);
     for (const v of this.prepVisuals) disposeVisual(v);
     for (const v of this.defenderVisuals) disposeVisual(v);
 
     for (const m of this.projMeshes) (m.material as THREE.Material).dispose();
+    for (const m of this.arrowMeshes) (m.material as THREE.Material).dispose();
+    for (const m of this.stuckArrowMeshes) (m.material as THREE.Material).dispose();
+    for (const m of this.lootMeshes) (m.material as THREE.Material).dispose();
+    for (const m of this.lootAuraMeshes) (m.material as THREE.Material).dispose();
     for (const m of this.trailMeshes) (m.material as THREE.Material).dispose();
     for (const m of this.burstMeshes) (m.material as THREE.Material).dispose();
     for (const m of this.acidMeshes) (m.material as THREE.Material).dispose();

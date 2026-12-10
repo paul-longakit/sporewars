@@ -4,10 +4,14 @@ import {
   CASTLE_GATE_X,
   CASTLE_WALL_X,
   ENEMY_STATS,
+  ENTITY_ANIM_PROFILES,
   FORTRESS_MAX_HP,
   PLAY_BOTTOM_Y,
   PLAY_TOP_Y,
+  TOWER_MAGE_KB_FORCE,
   UNIT_STATS,
+  WALL_ARCHER_AIM_WINDUP_SEC,
+  WALL_ARCHER_KB_FORCE,
   computeDamage,
   getDeployInterval,
 } from '../config';
@@ -59,8 +63,20 @@ export interface CombatEntity {
   cooldown: number;
   alive: boolean;
   hitFlash: number;
+  hitRecoil: number;
+  hitDirX: number;
+  hitDirY: number;
+  kbVx: number;
+  kbVy: number;
   lunge: number;
   walkPhase: number;
+  animTime: number;
+  moveBlend: number;
+  aimTime: number;
+  aimDuration: number;
+  pendingTargetId: number;
+  aimTargetX: number;
+  aimTargetY: number;
   major: number;
   stars: number;
   deploymentCost: number;
@@ -82,6 +98,12 @@ export interface CastleDefenderEntity {
   ignoresArmor: boolean;
   cooldown: number;
   lunge: number;
+  animTime: number;
+  aimTime: number;
+  aimDuration: number;
+  pendingTargetId: number;
+  aimTargetX: number;
+  aimTargetY: number;
 }
 
 export interface ProjectileEntity {
@@ -93,6 +115,7 @@ export interface ProjectileEntity {
   prevX: number;
   prevY: number;
   z: number;
+  prevZ: number;
   startZ: number;
   arcHeight: number;
   totalDist: number;
@@ -106,6 +129,7 @@ export interface ProjectileEntity {
   aoeRadius: number;
   armorPierce: number;
   ignoresArmor: boolean;
+  kbForce: number;
   life: number;
 }
 
@@ -131,11 +155,69 @@ export interface FloatingEffect {
   kind: 'spirit' | 'coin' | 'text';
   x: number;
   y: number;
+  z: number;
   vy: number;
   text: string;
   color: string;
   life: number;
   maxLife: number;
+}
+
+export interface DyingEntity {
+  id: number;
+  team: 'mushroom' | 'bug';
+  kind: UnitKind | EnemyKind;
+  major: number;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  fallRollSign: 1 | -1;
+  age: number;
+  duration: number;
+  bounced: boolean;
+}
+
+export interface StuckArrow {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  pitchZ: number;
+  life: number;
+  maxLife: number;
+}
+
+export interface WorldLootDrop {
+  id: number;
+  kind: 'coin' | 'spirit';
+  amount: number;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  age: number;
+  settleTime: number;
+  spinPhase: number;
+  bounces: number;
+}
+
+export interface LootLaunchEvent {
+  id: number;
+  kind: 'coin' | 'spirit';
+  amount: number;
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface LootSpawnEvent {
+  kind: 'coin' | 'spirit';
+  amount: number;
 }
 
 interface PendingBatch {
@@ -177,6 +259,9 @@ export class BattleWorld {
   acidPools: AcidPool[] = [];
   impactBursts: ImpactBurst[] = [];
   effects: FloatingEffect[] = [];
+  dyingUnits: DyingEntity[] = [];
+  stuckArrows: StuckArrow[] = [];
+  lootDrops: WorldLootDrop[] = [];
 
   fortressHp = FORTRESS_MAX_HP;
   fortressMaxHp = FORTRESS_MAX_HP;
@@ -194,6 +279,8 @@ export class BattleWorld {
   private readonly grid = new SpatialGrid<CombatEntity>(80);
   private pendingBatches: PendingBatch[] = [];
   private pendingSubWaves: PendingSubWave[] = [];
+  private spawnedLootQueue: LootSpawnEvent[] = [];
+  private launchedLootQueue: LootLaunchEvent[] = [];
   private activeSave: SporewarsSave | null = null;
   private activeLevelDef: LevelDef | null = null;
   private onSfx?: (sfx: SfxEvent) => void;
@@ -209,8 +296,13 @@ export class BattleWorld {
     this.acidPools = [];
     this.impactBursts = [];
     this.effects = [];
+    this.dyingUnits = [];
+    this.stuckArrows = [];
+    this.lootDrops = [];
     this.pendingBatches = [];
     this.pendingSubWaves = [];
+    this.spawnedLootQueue = [];
+    this.launchedLootQueue = [];
     this.elapsed = 0;
     this.fortressHp = FORTRESS_MAX_HP;
     this.fortressMaxHp = FORTRESS_MAX_HP;
@@ -244,6 +336,12 @@ export class BattleWorld {
         ignoresArmor: false,
         cooldown: Math.random() * 0.4,
         lunge: 0,
+        animTime: Math.random() * Math.PI * 2,
+        aimTime: 0,
+        aimDuration: 0,
+        pendingTargetId: 0,
+        aimTargetX: 0,
+        aimTargetY: 0,
       });
     }
 
@@ -264,6 +362,12 @@ export class BattleWorld {
         ignoresArmor: true,
         cooldown: Math.random() * 0.5,
         lunge: 0,
+        animTime: Math.random() * Math.PI * 2,
+        aimTime: 0,
+        aimDuration: 0,
+        pendingTargetId: 0,
+        aimTargetX: 0,
+        aimTargetY: 0,
       });
     }
 
@@ -360,6 +464,12 @@ export class BattleWorld {
         ignoresArmor: false,
         cooldown: 0,
         lunge: 0,
+        animTime: Math.random() * Math.PI * 2,
+        aimTime: 0,
+        aimDuration: 0,
+        pendingTargetId: 0,
+        aimTargetX: 0,
+        aimTargetY: 0,
       });
     }
     for (let i = 0; i < (options?.towerMages ?? 0); i++) {
@@ -375,6 +485,12 @@ export class BattleWorld {
         ignoresArmor: true,
         cooldown: 0,
         lunge: 0,
+        animTime: Math.random() * Math.PI * 2,
+        aimTime: 0,
+        aimDuration: 0,
+        pendingTargetId: 0,
+        aimTargetX: 0,
+        aimTargetY: 0,
       });
     }
   }
@@ -425,8 +541,20 @@ export class BattleWorld {
       cooldown: Math.random() * 0.2,
       alive: true,
       hitFlash: 0,
+      hitRecoil: 0,
+      hitDirX: 0,
+      hitDirY: 0,
+      kbVx: 0,
+      kbVy: 0,
       lunge: 0,
       walkPhase: Math.random() * Math.PI * 2,
+      animTime: Math.random() * Math.PI * 2,
+      moveBlend: 0,
+      aimTime: 0,
+      aimDuration: 0,
+      pendingTargetId: 0,
+      aimTargetX: 0,
+      aimTargetY: 0,
       major: placed.major,
       stars: placed.stars,
       deploymentCost: placed.deploymentCost,
@@ -463,8 +591,20 @@ export class BattleWorld {
       cooldown: Math.random() * 0.25,
       alive: true,
       hitFlash: 0,
+      hitRecoil: 0,
+      hitDirX: 0,
+      hitDirY: 0,
+      kbVx: 0,
+      kbVy: 0,
       lunge: 0,
       walkPhase: Math.random() * Math.PI * 2,
+      animTime: Math.random() * Math.PI * 2,
+      moveBlend: 0,
+      aimTime: 0,
+      aimDuration: 0,
+      pendingTargetId: 0,
+      aimTargetX: 0,
+      aimTargetY: 0,
       major: 1,
       stars: 0,
       deploymentCost: 0,
@@ -527,8 +667,11 @@ export class BattleWorld {
       const u = this.units[i];
       if (!u.alive) continue;
 
+      const profile = ENTITY_ANIM_PROFILES[u.kind];
+      u.animTime += clampedDt;
       u.cooldown = Math.max(0, u.cooldown - clampedDt);
       u.hitFlash = Math.max(0, u.hitFlash - clampedDt);
+      u.hitRecoil = Math.max(0, u.hitRecoil - clampedDt * 5.2);
       u.lunge = Math.max(0, u.lunge - clampedDt * 5);
 
       const targetMatch = this.grid.findNearest(
@@ -541,7 +684,71 @@ export class BattleWorld {
       let moveX = 0;
       let moveY = 0;
 
-      if (targetMatch) {
+      // Archer upward-aim wind-up completion
+      if (u.aimTime > 0) {
+        u.aimTime -= clampedDt;
+        if (targetMatch) {
+          const t = targetMatch.entity;
+          const dxT = t.x - u.x;
+          const dyT = t.y - u.y;
+          const distT = Math.hypot(dxT, dyT) || 1;
+          if (u.role === 'ranged' && distT < u.range * 0.35 && u.team === 'mushroom') {
+            moveX = (-dxT / distT) * 0.65;
+            moveY = (-dyT / distT) * 0.65;
+          }
+        }
+        if (u.aimTime <= 0) {
+          let tx = u.aimTargetX;
+          let ty = u.aimTargetY;
+          if (u.pendingTargetId > 0) {
+            const found = this.units.find((e) => e.id === u.pendingTargetId && e.alive);
+            if (found) {
+              tx = found.x;
+              ty = found.y;
+            } else if (targetMatch && targetMatch.distSq <= (u.range + 50) * (u.range + 50)) {
+              tx = targetMatch.entity.x;
+              ty = targetMatch.entity.y;
+            }
+          }
+          const dx = tx - u.x;
+          const dy = ty - u.y;
+          const dist = Math.hypot(dx, dy) || 1;
+          const startZ = 20;
+          const arcHeight = Math.min(72, Math.max(20, dist * 0.16));
+          this.projectiles.push({
+            id: this.nextId++,
+            team: u.team,
+            kind: 'arrow',
+            x: u.x,
+            y: u.y - 6,
+            prevX: u.x,
+            prevY: u.y - 6,
+            z: startZ,
+            prevZ: startZ,
+            startZ,
+            arcHeight,
+            totalDist: Math.max(1, dist),
+            traveled: 0,
+            trail: [{ x: u.x, y: u.y - 6, z: startZ }],
+            targetX: tx,
+            targetY: ty,
+            vx: (dx / dist) * u.projectileSpeed,
+            vy: (dy / dist) * u.projectileSpeed,
+            dmg: u.dmg,
+            aoeRadius: u.aoeRadius,
+            armorPierce: u.armorPierce,
+            ignoresArmor: false,
+            kbForce: profile.attackKbForce,
+            life: 1.8,
+          });
+          u.lunge = 0.65;
+          u.cooldown = Math.max(0.05, 1 / u.aps - u.aimDuration);
+          u.aimTime = 0;
+          u.aimDuration = 0;
+          u.pendingTargetId = 0;
+          this.onSfx?.('arrow');
+        }
+      } else if (targetMatch) {
         const target = targetMatch.entity;
         const dx = target.x - u.x;
         const dy = target.y - u.y;
@@ -556,54 +763,68 @@ export class BattleWorld {
           moveX = dx / dist;
           moveY = dy / dist;
         } else if (u.cooldown <= 0) {
-          // Attack!
-          u.cooldown = 1 / u.aps;
-          u.lunge = 1;
-          if (u.role === 'melee') {
-            const dmg = computeDamage(u.dmg, target.armor, u.armorPierce, false);
-            this.applyDamage(target, dmg);
-            this.impactBursts.push({
-              x: target.x,
-              y: target.y,
-              z: 16,
-              kind: 'melee',
-              radius: 22,
-              life: 0.2,
-              maxLife: 0.2,
-            });
-            if (target.thorns > 0 && u.alive) {
-              this.applyDamage(u, target.thorns);
-            }
-            this.onSfx?.('sword');
+          if (profile.aimWindupSec > 0) {
+            // Enter upward-aim draw pose before firing
+            u.aimTime = profile.aimWindupSec;
+            u.aimDuration = profile.aimWindupSec;
+            u.pendingTargetId = target.id;
+            u.aimTargetX = target.x;
+            u.aimTargetY = target.y;
           } else {
-            const pKind = u.team === 'mushroom' ? 'arrow' : 'acid';
-            const startZ = 18;
-            const arcHeight = pKind === 'arrow' ? Math.min(64, Math.max(16, dist * 0.13)) : Math.min(72, Math.max(20, dist * 0.16));
-            this.projectiles.push({
-              id: this.nextId++,
-              team: u.team,
-              kind: pKind,
-              x: u.x,
-              y: u.y - 6,
-              prevX: u.x,
-              prevY: u.y - 6,
-              z: startZ,
-              startZ,
-              arcHeight,
-              totalDist: Math.max(1, dist),
-              traveled: 0,
-              trail: [{ x: u.x, y: u.y - 6, z: startZ }],
-              targetX: target.x,
-              targetY: target.y,
-              vx: (dx / dist) * u.projectileSpeed,
-              vy: (dy / dist) * u.projectileSpeed,
-              dmg: u.dmg,
-              aoeRadius: u.aoeRadius,
-              armorPierce: u.armorPierce,
-              ignoresArmor: false,
-              life: 1.8,
-            });
-            this.onSfx?.(u.team === 'mushroom' ? 'arrow' : 'acid');
+            // Attack immediately
+            u.cooldown = 1 / u.aps;
+            u.lunge = 1;
+            if (u.role === 'melee') {
+              const dmg = computeDamage(u.dmg, target.armor, u.armorPierce, false);
+              this.applyDamage(target, dmg, dx / dist, dy / dist, profile.attackKbForce);
+              this.impactBursts.push({
+                x: target.x,
+                y: target.y,
+                z: 16,
+                kind: 'melee',
+                radius: 22,
+                life: 0.2,
+                maxLife: 0.2,
+              });
+              if (target.thorns > 0 && u.alive) {
+                this.applyDamage(u, target.thorns, -dx / dist, -dy / dist, 75);
+              }
+              this.onSfx?.('sword');
+            } else {
+              const pKind = u.team === 'mushroom' ? 'arrow' : 'acid';
+              const startZ = 18;
+              const arcHeight =
+                pKind === 'arrow'
+                  ? Math.min(64, Math.max(16, dist * 0.13))
+                  : Math.min(72, Math.max(20, dist * 0.16));
+              this.projectiles.push({
+                id: this.nextId++,
+                team: u.team,
+                kind: pKind,
+                x: u.x,
+                y: u.y - 6,
+                prevX: u.x,
+                prevY: u.y - 6,
+                z: startZ,
+                prevZ: startZ,
+                startZ,
+                arcHeight,
+                totalDist: Math.max(1, dist),
+                traveled: 0,
+                trail: [{ x: u.x, y: u.y - 6, z: startZ }],
+                targetX: target.x,
+                targetY: target.y,
+                vx: (dx / dist) * u.projectileSpeed,
+                vy: (dy / dist) * u.projectileSpeed,
+                dmg: u.dmg,
+                aoeRadius: u.aoeRadius,
+                armorPierce: u.armorPierce,
+                ignoresArmor: false,
+                kbForce: profile.attackKbForce,
+                life: 1.8,
+              });
+              this.onSfx?.(u.team === 'mushroom' ? 'arrow' : 'acid');
+            }
           }
         }
       } else if (u.team === 'mushroom') {
@@ -641,19 +862,99 @@ export class BattleWorld {
         }
       }
 
-      const vx = (moveX * u.speed + sepX * 55) * clampedDt;
-      const vy = (moveY * u.speed + sepY * 55) * clampedDt;
-      u.x = Math.max(CASTLE_WALL_X + 10, Math.min(BATTLEFIELD_MAX_X, u.x + vx));
-      u.y = Math.max(PLAY_TOP_Y + 12, Math.min(PLAY_BOTTOM_Y - 12, u.y + vy));
-      if (Math.abs(vx) + Math.abs(vy) > 0.1) {
-        u.walkPhase += clampedDt * 12;
+      const oldX = u.x;
+      const oldY = u.y;
+      const moveVx = moveX * u.speed + sepX * 55;
+      const moveVy = moveY * u.speed + sepY * 55;
+      const stepX = (moveVx + u.kbVx) * clampedDt;
+      const stepY = (moveVy + u.kbVy) * clampedDt;
+      u.x = Math.max(CASTLE_WALL_X + 10, Math.min(BATTLEFIELD_MAX_X, u.x + stepX));
+      u.y = Math.max(PLAY_TOP_Y + 12, Math.min(PLAY_BOTTOM_Y - 12, u.y + stepY));
+
+      const kbDecay = Math.exp(-14 * clampedDt);
+      u.kbVx *= kbDecay;
+      u.kbVy *= kbDecay;
+      if (Math.hypot(u.kbVx, u.kbVy) < 1) {
+        u.kbVx = 0;
+        u.kbVy = 0;
+      }
+
+      const moveDist = Math.hypot(moveVx * clampedDt, moveVy * clampedDt);
+      const actualDist = Math.hypot(u.x - oldX, u.y - oldY);
+      const effDist = Math.min(moveDist, actualDist);
+      const isMoving = effDist > 0.12 && u.aimTime <= 0;
+      u.moveBlend += ((isMoving ? 1 : 0) - u.moveBlend) * (1 - Math.exp(-12 * clampedDt));
+      if (isMoving) {
+        const speedRatio = Math.min(1.4, effDist / Math.max(0.001, u.speed * clampedDt));
+        u.walkPhase += speedRatio * profile.strideFreq * clampedDt;
       }
     }
 
     // 5. Castle defenders
     for (const d of this.defenders) {
+      d.animTime += clampedDt;
       d.cooldown = Math.max(0, d.cooldown - clampedDt);
       d.lunge = Math.max(0, d.lunge - clampedDt * 5);
+
+      if (d.aimTime > 0) {
+        d.aimTime -= clampedDt;
+        if (d.aimTime <= 0) {
+          let tx = d.aimTargetX;
+          let ty = d.aimTargetY;
+          if (d.pendingTargetId > 0) {
+            const found = this.units.find((e) => e.id === d.pendingTargetId && e.alive);
+            if (found) {
+              tx = found.x;
+              ty = found.y;
+            } else {
+              const fallback = this.grid.findNearest(d.x, d.y, d.range + 60, (e) => e.team === 'bug');
+              if (fallback) {
+                tx = fallback.entity.x;
+                ty = fallback.entity.y;
+              }
+            }
+          }
+          const dx = tx - d.x;
+          const dy = ty - d.y;
+          const dist = Math.hypot(dx, dy) || 1;
+          const startZ = 40;
+          const arcHeight = Math.min(80, Math.max(24, dist * 0.16));
+          this.projectiles.push({
+            id: this.nextId++,
+            team: 'mushroom',
+            kind: 'arrow',
+            x: d.x + 10,
+            y: d.y - 6,
+            prevX: d.x + 10,
+            prevY: d.y - 6,
+            z: startZ,
+            prevZ: startZ,
+            startZ,
+            arcHeight,
+            totalDist: Math.max(1, dist),
+            traveled: 0,
+            trail: [{ x: d.x + 10, y: d.y - 6, z: startZ }],
+            targetX: tx,
+            targetY: ty,
+            vx: (dx / dist) * d.projectileSpeed,
+            vy: (dy / dist) * d.projectileSpeed,
+            dmg: d.dmg,
+            aoeRadius: d.aoeRadius,
+            armorPierce: 1,
+            ignoresArmor: d.ignoresArmor,
+            kbForce: WALL_ARCHER_KB_FORCE,
+            life: 2.0,
+          });
+          d.lunge = 0.65;
+          d.cooldown = Math.max(0.05, 1 / d.aps - d.aimDuration);
+          d.aimTime = 0;
+          d.aimDuration = 0;
+          d.pendingTargetId = 0;
+          this.onSfx?.('arrow');
+        }
+        continue;
+      }
+
       if (d.cooldown > 0) continue;
 
       const targetMatch = this.grid.findNearest(
@@ -665,22 +966,32 @@ export class BattleWorld {
       if (!targetMatch) continue;
 
       const target = targetMatch.entity;
+      if (d.kind === 'wall_archer') {
+        d.aimTime = WALL_ARCHER_AIM_WINDUP_SEC;
+        d.aimDuration = WALL_ARCHER_AIM_WINDUP_SEC;
+        d.pendingTargetId = target.id;
+        d.aimTargetX = target.x;
+        d.aimTargetY = target.y;
+        continue;
+      }
+
       const dx = target.x - d.x;
       const dy = target.y - d.y;
       const dist = Math.hypot(dx, dy) || 1;
       d.cooldown = 1 / d.aps;
       d.lunge = 1;
-      const startZ = d.kind === 'wall_archer' ? 38 : 68;
-      const arcHeight = d.kind === 'wall_archer' ? Math.min(72, Math.max(20, dist * 0.14)) : Math.min(86, Math.max(26, dist * 0.16));
+      const startZ = 68;
+      const arcHeight = Math.min(86, Math.max(26, dist * 0.16));
       this.projectiles.push({
         id: this.nextId++,
         team: 'mushroom',
-        kind: d.kind === 'wall_archer' ? 'arrow' : 'magic',
+        kind: 'magic',
         x: d.x + 10,
         y: d.y - 6,
         prevX: d.x + 10,
         prevY: d.y - 6,
         z: startZ,
+        prevZ: startZ,
         startZ,
         arcHeight,
         totalDist: Math.max(1, dist),
@@ -694,16 +1005,18 @@ export class BattleWorld {
         aoeRadius: d.aoeRadius,
         armorPierce: 1,
         ignoresArmor: d.ignoresArmor,
+        kbForce: TOWER_MAGE_KB_FORCE,
         life: 2.0,
       });
-      this.onSfx?.(d.kind === 'wall_archer' ? 'arrow' : 'magic');
+      this.onSfx?.('magic');
     }
 
-    // 6. Projectiles (swept segment collision + smooth 3D arc + motion trail)
+    // 6. Projectiles (swept single-hit collision + 3D parabolic arc + grounded miss stop)
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
       p.prevX = p.x;
       p.prevY = p.y;
+      p.prevZ = p.z;
       const stepDx = p.vx * clampedDt;
       const stepDy = p.vy * clampedDt;
       p.x += stepDx;
@@ -717,71 +1030,81 @@ export class BattleWorld {
       if (p.trail.length > 7) p.trail.shift();
 
       const targetTeam = p.team === 'mushroom' ? 'bug' : 'mushroom';
+      const hitRadius = p.kind === 'arrow' ? 20 : 22;
       let hit: { entity: CombatEntity; distSq: number } | null = null;
       for (let s = 1; s <= 3; s++) {
         const frac = s / 3;
         const sx = p.prevX + stepDx * frac;
         const sy = p.prevY + stepDy * frac;
-        hit = this.grid.findNearest(sx, sy, 22, (e) => e.team === targetTeam);
+        hit = this.grid.findNearest(sx, sy, hitRadius, (e) => e.team === targetTeam);
         if (hit) break;
       }
 
-      if (hit || p.life <= 0) {
-        if (hit) {
-          this.impactBursts.push({
-            x: hit.entity.x,
-            y: hit.entity.y,
-            z: Math.max(10, p.z),
-            kind: p.kind,
-            radius: p.aoeRadius > 0 ? p.aoeRadius * 0.9 : 26,
-            life: p.kind === 'arrow' ? 0.22 : 0.34,
-            maxLife: p.kind === 'arrow' ? 0.22 : 0.34,
-          });
-          if (p.aoeRadius > 0) {
-            const splash = this.grid.queryRadius(p.x, p.y, p.aoeRadius);
-            for (const s of splash) {
-              if (s.team !== targetTeam) continue;
-              const dmg = computeDamage(p.dmg, s.armor, p.armorPierce, p.ignoresArmor);
-              this.applyDamage(s, dmg);
-            }
-            if (p.kind === 'acid') {
-              this.acidPools.push({
-                x: p.x,
-                y: p.y,
-                radius: p.aoeRadius * 0.75,
-                life: 1.1,
-                maxLife: 1.1,
-              });
-            }
-          } else {
-            const dmg = computeDamage(
-              p.dmg,
-              hit.entity.armor,
-              p.armorPierce,
-              p.ignoresArmor
-            );
-            this.applyDamage(hit.entity, dmg);
+      if (hit) {
+        const pSpeed = Math.hypot(p.vx, p.vy) || 1;
+        const pDirX = p.vx / pSpeed;
+        const pDirY = p.vy / pSpeed;
+        this.impactBursts.push({
+          x: hit.entity.x,
+          y: hit.entity.y,
+          z: Math.max(10, p.z),
+          kind: p.kind,
+          radius: p.aoeRadius > 0 ? p.aoeRadius * 0.9 : 22,
+          life: p.kind === 'arrow' ? 0.2 : 0.34,
+          maxLife: p.kind === 'arrow' ? 0.2 : 0.34,
+        });
+        if (p.aoeRadius > 0) {
+          const splash = this.grid.queryRadius(p.x, p.y, p.aoeRadius);
+          for (const s of splash) {
+            if (s.team !== targetTeam) continue;
+            const sdx = s.x - p.x;
+            const sdy = s.y - p.y;
+            const sdist = Math.hypot(sdx, sdy) || 1;
+            const dmg = computeDamage(p.dmg, s.armor, p.armorPierce, p.ignoresArmor);
+            this.applyDamage(s, dmg, sdx / sdist, sdy / sdist, p.kbForce);
           }
+          if (p.kind === 'acid') {
+            this.acidPools.push({
+              x: p.x,
+              y: p.y,
+              radius: p.aoeRadius * 0.75,
+              life: 1.1,
+              maxLife: 1.1,
+            });
+          }
+        } else {
+          const dmg = computeDamage(
+            p.dmg,
+            hit.entity.armor,
+            p.armorPierce,
+            p.ignoresArmor
+          );
+          this.applyDamage(hit.entity, dmg, pDirX, pDirY, p.kbForce);
         }
+        this.projectiles.splice(i, 1);
+      } else if (p.kind === 'arrow' && p.traveled >= p.totalDist) {
+        const dx3 = p.x - p.prevX || p.vx * 0.016;
+        const dy3 = p.y - p.prevY || p.vy * 0.016;
+        const dz3 = p.z - p.prevZ;
+        const pitchZ = Math.atan2(dz3 - dy3 * 0.45, dx3);
+        if (this.stuckArrows.length >= 45) this.stuckArrows.shift();
+        this.stuckArrows.push({
+          id: this.nextId++,
+          x: p.x,
+          y: p.y,
+          z: 5,
+          pitchZ,
+          life: 0.45,
+          maxLife: 0.45,
+        });
+        this.projectiles.splice(i, 1);
+      } else if (p.life <= 0) {
         this.projectiles.splice(i, 1);
       }
     }
 
-    // 7. Acid pools, impact bursts & floating effects
-    for (let i = this.acidPools.length - 1; i >= 0; i--) {
-      this.acidPools[i].life -= clampedDt;
-      if (this.acidPools[i].life <= 0) this.acidPools.splice(i, 1);
-    }
-    for (let i = this.impactBursts.length - 1; i >= 0; i--) {
-      this.impactBursts[i].life -= clampedDt;
-      if (this.impactBursts[i].life <= 0) this.impactBursts.splice(i, 1);
-    }
-    for (let i = this.effects.length - 1; i >= 0; i--) {
-      const fx = this.effects[i];
-      fx.y += fx.vy * clampedDt;
-      fx.life -= clampedDt;
-      if (fx.life <= 0) this.effects.splice(i, 1);
-    }
+    // 7. Visual entities (dying units, stuck arrows, loot drops, acid pools, bursts, floating effects)
+    this.updateVisualEntities(clampedDt);
 
     // 8. Check win / loss
     if (this.fortressHp <= 0) {
@@ -805,13 +1128,161 @@ export class BattleWorld {
     }
   }
 
-  private applyDamage(target: CombatEntity, dmg: number): void {
+  stepVisuals(dt: number): void {
+    const clampedDt = Math.min(dt, 0.05);
+    this.updateVisualEntities(clampedDt);
+  }
+
+  drainSpawnedLoot(): LootSpawnEvent[] {
+    if (this.spawnedLootQueue.length === 0) return [];
+    const out = this.spawnedLootQueue;
+    this.spawnedLootQueue = [];
+    return out;
+  }
+
+  drainLaunchedLoot(): LootLaunchEvent[] {
+    if (this.launchedLootQueue.length === 0) return [];
+    const out = this.launchedLootQueue;
+    this.launchedLootQueue = [];
+    return out;
+  }
+
+  private updateVisualEntities(clampedDt: number): void {
+    for (let i = this.dyingUnits.length - 1; i >= 0; i--) {
+      const d = this.dyingUnits[i];
+      d.age += clampedDt;
+      if (d.age >= d.duration) {
+        this.dyingUnits.splice(i, 1);
+        continue;
+      }
+      d.x += d.vx * clampedDt;
+      d.y += d.vy * clampedDt;
+      const drag = Math.exp(-5.5 * clampedDt);
+      d.vx *= drag;
+      d.vy *= drag;
+      d.vz -= 540 * clampedDt;
+      d.z += d.vz * clampedDt;
+      if (d.z <= 0) {
+        d.z = 0;
+        if (!d.bounced && d.vz < -45) {
+          d.vz = -d.vz * 0.34;
+          d.bounced = true;
+        } else {
+          d.vz = 0;
+        }
+      }
+    }
+
+    for (let i = this.stuckArrows.length - 1; i >= 0; i--) {
+      this.stuckArrows[i].life -= clampedDt;
+      if (this.stuckArrows[i].life <= 0) this.stuckArrows.splice(i, 1);
+    }
+
+    for (let i = this.lootDrops.length - 1; i >= 0; i--) {
+      const drop = this.lootDrops[i];
+      drop.age += clampedDt;
+      drop.spinPhase += clampedDt * (drop.kind === 'coin' ? 11 : 5);
+      if (drop.kind === 'coin') {
+        drop.x += drop.vx * clampedDt;
+        drop.y += drop.vy * clampedDt;
+        drop.vz -= 560 * clampedDt;
+        drop.z += drop.vz * clampedDt;
+        if (drop.z <= 0) {
+          drop.z = 0;
+          drop.vx *= 0.62;
+          drop.vy *= 0.62;
+          if (drop.bounces < 2 && drop.vz < -45) {
+            drop.vz = -drop.vz * 0.44;
+            drop.bounces++;
+          } else {
+            drop.vz = 0;
+            const groundDrag = Math.exp(-10 * clampedDt);
+            drop.vx *= groundDrag;
+            drop.vy *= groundDrag;
+          }
+        }
+      } else {
+        drop.z += drop.vz * clampedDt;
+        drop.vz *= Math.exp(-1.8 * clampedDt);
+        drop.x += (drop.vx + Math.sin(drop.age * 9 + drop.spinPhase) * 18) * clampedDt;
+        drop.y += drop.vy * clampedDt;
+      }
+
+      if (drop.age >= drop.settleTime) {
+        this.launchedLootQueue.push({
+          id: drop.id,
+          kind: drop.kind,
+          amount: drop.amount,
+          x: drop.x,
+          y: drop.y,
+          z: drop.z,
+        });
+        this.lootDrops.splice(i, 1);
+      }
+    }
+
+    for (let i = this.acidPools.length - 1; i >= 0; i--) {
+      this.acidPools[i].life -= clampedDt;
+      if (this.acidPools[i].life <= 0) this.acidPools.splice(i, 1);
+    }
+    for (let i = this.impactBursts.length - 1; i >= 0; i--) {
+      this.impactBursts[i].life -= clampedDt;
+      if (this.impactBursts[i].life <= 0) this.impactBursts.splice(i, 1);
+    }
+    for (let i = this.effects.length - 1; i >= 0; i--) {
+      const fx = this.effects[i];
+      fx.y += fx.vy * clampedDt;
+      fx.z += 28 * clampedDt;
+      fx.life -= clampedDt;
+      if (fx.life <= 0) this.effects.splice(i, 1);
+    }
+  }
+
+  private applyDamage(
+    target: CombatEntity,
+    dmg: number,
+    hitDirX = 0,
+    hitDirY = 0,
+    kbForce = 90
+  ): void {
     if (!target.alive) return;
+    const dirX = hitDirX === 0 && hitDirY === 0 ? (target.team === 'bug' ? 1 : -1) : hitDirX;
+    const dirY = hitDirY;
+
     target.hp -= dmg;
-    target.hitFlash = 0.12;
+    target.hitFlash = 0.14;
+    target.hitRecoil = 1.0;
+    target.hitDirX = dirX;
+    target.hitDirY = dirY;
+
+    const profile = ENTITY_ANIM_PROFILES[target.kind];
+    const impulse = kbForce * (1 - profile.knockbackResist);
+    target.kbVx = Math.max(-240, Math.min(240, target.kbVx + dirX * impulse));
+    target.kbVy = Math.max(-160, Math.min(160, target.kbVy + dirY * impulse * 0.55));
+
     if (target.hp > 0) return;
 
     target.alive = false;
+    if (this.dyingUnits.length >= 90) this.dyingUnits.shift();
+    const isHeavy = target.kind === 'spiky_boss' || target.kind === 'tank';
+    const deathPush = isHeavy ? 75 : 155;
+    this.dyingUnits.push({
+      id: target.id,
+      team: target.team,
+      kind: target.kind,
+      major: target.major,
+      x: target.x,
+      y: target.y,
+      z: 8,
+      vx: dirX * deathPush,
+      vy: dirY * deathPush * 0.45 + (Math.random() - 0.5) * 35,
+      vz: isHeavy ? 105 : 145 + Math.random() * 25,
+      fallRollSign: dirX >= 0 ? -1 : 1,
+      age: 0,
+      duration: target.kind === 'spiky_boss' ? 0.78 : 0.55,
+      bounced: false,
+    });
+
     const showNumbers = this.activeSave?.settings.showFloatingNumbers ?? true;
     if (target.team === 'mushroom') {
       // Remove from prep grid & 100% Spirit refund
@@ -826,13 +1297,40 @@ export class BattleWorld {
         this.effects.push({
           kind: 'spirit',
           x: target.x,
-          y: target.y - 14,
-          vy: -38,
-          text: `+${refund} Spirit`,
+          y: target.y - 10,
+          z: 34,
+          vy: -14,
+          text: `+${refund}`,
           color: '#38bdf8',
-          life: 1.0,
-          maxLife: 1.0,
+          life: 0.95,
+          maxLife: 0.95,
         });
+      }
+      if (refund > 0) {
+        const count = refund >= 40 ? 3 : refund >= 18 ? 2 : 1;
+        const baseAmt = Math.floor(refund / count);
+        let rem = refund - baseAmt * count;
+        for (let i = 0; i < count; i++) {
+          const piece = baseAmt + (rem > 0 ? 1 : 0);
+          if (rem > 0) rem--;
+          if (piece <= 0) continue;
+          this.pushLootDrop({
+            id: this.nextId++,
+            kind: 'spirit',
+            amount: piece,
+            x: target.x + (Math.random() - 0.5) * 16,
+            y: target.y + (Math.random() - 0.5) * 10,
+            z: 20 + i * 6,
+            vx: (Math.random() - 0.5) * 24,
+            vy: (Math.random() - 0.5) * 18,
+            vz: 65 + i * 14,
+            age: 0,
+            settleTime: 0.42 + i * 0.08,
+            spinPhase: Math.random() * Math.PI * 2,
+            bounces: 0,
+          });
+        }
+        this.spawnedLootQueue.push({ kind: 'spirit', amount: refund });
       }
       this.onSfx?.('spirit');
     } else {
@@ -845,16 +1343,61 @@ export class BattleWorld {
         this.effects.push({
           kind: 'coin',
           x: target.x,
-          y: target.y - 14,
-          vy: -36,
+          y: target.y - 10,
+          z: 32,
+          vy: -14,
           text: `+${coins}`,
           color: '#facc15',
           life: 0.9,
           maxLife: 0.9,
         });
       }
+      const count =
+        target.kind === 'spiky_boss'
+          ? 8
+          : Math.min(5, Math.max(1, Math.ceil(Math.sqrt(coins / 3))));
+      const baseAmt = Math.floor(coins / count);
+      let rem = coins - baseAmt * count;
+      for (let i = 0; i < count; i++) {
+        const piece = baseAmt + (rem > 0 ? 1 : 0);
+        if (rem > 0) rem--;
+        if (piece <= 0) continue;
+        const angle = (i / count) * Math.PI * 2 + Math.random() * 0.7;
+        const speed = (target.kind === 'spiky_boss' ? 60 : 38) + Math.random() * 48;
+        this.pushLootDrop({
+          id: this.nextId++,
+          kind: 'coin',
+          amount: piece,
+          x: target.x,
+          y: target.y,
+          z: 18,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed * 0.55,
+          vz: 155 + Math.random() * 65,
+          age: 0,
+          settleTime: 0.56 + i * 0.07 + Math.random() * 0.08,
+          spinPhase: Math.random() * Math.PI * 2,
+          bounces: 0,
+        });
+      }
+      this.spawnedLootQueue.push({ kind: 'coin', amount: coins });
       this.onSfx?.('coin');
     }
+  }
+
+  private pushLootDrop(drop: WorldLootDrop): void {
+    if (this.lootDrops.length >= 140) {
+      const evicted = this.lootDrops.shift()!;
+      this.launchedLootQueue.push({
+        id: evicted.id,
+        kind: evicted.kind,
+        amount: evicted.amount,
+        x: evicted.x,
+        y: evicted.y,
+        z: evicted.z,
+      });
+    }
+    this.lootDrops.push(drop);
   }
 
   private handleVictory(): void {

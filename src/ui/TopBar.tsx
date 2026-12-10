@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { soundEngine } from '../game/audio';
 import type { HudSnapshot } from '../game/types';
 import type { LayoutMode } from '../helpers/platform';
@@ -10,15 +10,91 @@ import {
   UtilityIconSvg,
 } from './woodlandSvg';
 
+export interface PillArrivalPulse {
+  seq: number;
+  delta: number;
+}
+
 interface TopBarProps {
   hud: HudSnapshot;
   layoutMode: LayoutMode;
   isFullscreen: boolean;
   canFullscreen: boolean;
+  coinPillRef?: React.RefObject<HTMLSpanElement | null>;
+  spiritPillRef?: React.RefObject<HTMLSpanElement | null>;
+  coinArrival?: PillArrivalPulse;
+  spiritArrival?: PillArrivalPulse;
   onToggleMute: () => void;
   onToggleSpeed: () => void;
   onToggleFullscreen: () => void;
   onOpenPause: () => void;
+}
+
+function useAnimatedNumber(target: number, durationMs = 260): number {
+  const [display, setDisplay] = useState(target);
+  const displayRef = useRef(target);
+  displayRef.current = display;
+
+  useEffect(() => {
+    const startVal = displayRef.current;
+    if (startVal === target) return;
+    if (Math.abs(target - startVal) > 500) {
+      setDisplay(target);
+      return;
+    }
+
+    let rafId = 0;
+    const startTime = performance.now();
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - startTime) / durationMs);
+      const ease = 1 - Math.pow(1 - t, 3);
+      const next = Math.round(startVal + (target - startVal) * ease);
+      setDisplay(next);
+      if (t < 1) {
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [target, durationMs]);
+
+  return display;
+}
+
+function useArrivalFeedback(arrival?: PillArrivalPulse): { popKey: number; deltaSum: number } {
+  const [popKey, setPopKey] = useState(0);
+  const [deltaSum, setDeltaSum] = useState(0);
+  const lastTimeRef = useRef(0);
+  const clearTimerRef = useRef<number | null>(null);
+  const prevSeqRef = useRef(0);
+
+  useEffect(() => {
+    if (!arrival || arrival.seq === 0 || arrival.seq === prevSeqRef.current) return;
+    prevSeqRef.current = arrival.seq;
+    const now = performance.now();
+    const withinWindow = now - lastTimeRef.current < 650;
+    lastTimeRef.current = now;
+    setPopKey((k) => k + 1);
+    setDeltaSum((prev) => (withinWindow ? prev + arrival.delta : arrival.delta));
+
+    if (clearTimerRef.current !== null) {
+      window.clearTimeout(clearTimerRef.current);
+    }
+    clearTimerRef.current = window.setTimeout(() => {
+      setDeltaSum(0);
+      clearTimerRef.current = null;
+    }, 950);
+  }, [arrival]);
+
+  useEffect(() => {
+    return () => {
+      if (clearTimerRef.current !== null) {
+        window.clearTimeout(clearTimerRef.current);
+      }
+    };
+  }, []);
+
+  return { popKey, deltaSum };
 }
 
 export const TopBar: React.FC<TopBarProps> = React.memo(({
@@ -26,11 +102,19 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
   layoutMode,
   isFullscreen,
   canFullscreen,
+  coinPillRef,
+  spiritPillRef,
+  coinArrival,
+  spiritArrival,
   onToggleMute,
   onToggleSpeed,
   onToggleFullscreen,
   onOpenPause,
 }) => {
+  const animatedCoins = useAnimatedNumber(hud.coins);
+  const animatedSpirits = useAnimatedNumber(hud.spirits);
+  const coinFb = useArrivalFeedback(coinArrival);
+  const spiritFb = useArrivalFeedback(spiritArrival);
   const isPhone = layoutMode === 'phone';
   const hpPct = Math.max(0, Math.min(100, (hud.fortressHp / Math.max(1, hud.fortressMaxHp)) * 100));
   const hpGradient =
@@ -98,27 +182,45 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
           }}
         >
           <span
-            className="wl-pill"
+            ref={coinPillRef}
+            key={coinFb.popKey > 0 ? `coin-${coinFb.popKey}` : 'coin-base'}
+            className={`wl-pill ${coinFb.popKey > 0 ? 'wl-pill-pop-coin' : ''}`}
             style={{
+              position: 'relative',
               padding: isPhone ? '1px 6px 1px 4px' : '2px 8px 2px 5px',
               fontSize: isPhone ? 11 : 12.5,
+              fontVariantNumeric: 'tabular-nums',
             }}
             title="Spore Coins"
           >
             <CoinIconSvg size={isPhone ? 14 : 16} />
-            <span>{hud.coins}</span>
+            <span>{animatedCoins}</span>
+            {coinFb.deltaSum > 0 && (
+              <span key={`cd-${coinFb.popKey}`} className="wl-hud-delta is-coin">
+                +{coinFb.deltaSum}
+              </span>
+            )}
           </span>
 
           <span
-            className="wl-pill"
+            ref={spiritPillRef}
+            key={spiritFb.popKey > 0 ? `spirit-${spiritFb.popKey}` : 'spirit-base'}
+            className={`wl-pill ${spiritFb.popKey > 0 ? 'wl-pill-pop-spirit' : ''}`}
             style={{
+              position: 'relative',
               padding: isPhone ? '1px 6px 1px 4px' : '2px 8px 2px 5px',
               fontSize: isPhone ? 11 : 12.5,
+              fontVariantNumeric: 'tabular-nums',
             }}
             title="Spore Spirits (100% death refund)"
           >
             <SpiritIconSvg size={isPhone ? 14 : 16} />
-            <span>{hud.spirits}</span>
+            <span>{animatedSpirits}</span>
+            {spiritFb.deltaSum > 0 && (
+              <span key={`sd-${spiritFb.popKey}`} className="wl-hud-delta is-spirit">
+                +{spiritFb.deltaSum}
+              </span>
+            )}
           </span>
 
           <span
