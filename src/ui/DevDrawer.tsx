@@ -1,9 +1,11 @@
 import React from 'react';
-
+import { soundEngine } from '../game/audio';
 import type { PerfStats } from '../game/renderer3d';
+import { UtilityIconSvg } from './woodlandSvg';
 
 interface DevDrawerProps {
   open: boolean;
+  runMode?: 'host' | 'mock';
   perfStats?: PerfStats;
   onClose: () => void;
   onJumpLevel: (lvl: number) => void;
@@ -15,6 +17,7 @@ interface DevDrawerProps {
 
 export const DevDrawer: React.FC<DevDrawerProps> = ({
   open,
+  runMode = 'mock',
   perfStats,
   onClose,
   onJumpLevel,
@@ -27,26 +30,36 @@ export const DevDrawer: React.FC<DevDrawerProps> = ({
 
   return (
     <div
+      className="wl-sticker"
       style={{
         position: 'absolute',
-        top: 56,
-        right: 12,
-        width: 245,
-        background: 'rgba(18, 24, 20, 0.95)',
-        border: '1px solid rgba(255,255,255,0.18)',
-        borderRadius: 14,
-        padding: 12,
-        zIndex: 35,
+        top: 66,
+        right: 14,
+        width: 262,
+        background: 'linear-gradient(180deg, var(--wl-timber-dark-hi), var(--wl-timber-dark-lo))',
+        borderRadius: 18,
+        padding: 13,
+        zIndex: 55,
         display: 'flex',
         flexDirection: 'column',
-        gap: 8,
+        gap: 9,
         fontSize: 12,
+        color: 'var(--wl-parchment)',
       }}
     >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontWeight: 700 }}>
-        <span>Playtest Tools</span>
-        <button className="hud-btn" onClick={onClose} style={{ padding: '2px 8px', minHeight: 24 }}>
-          ✕
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <span style={{ fontFamily: 'var(--wl-font-display)', fontSize: 13.5, color: 'var(--wl-amber-hi)' }}>
+          PLAYTEST TOOLS ({runMode === 'host' ? 'RUN' : 'MOCK'})
+        </span>
+        <button
+          className="wl-btn wl-btn-crimson"
+          onClick={() => {
+            soundEngine.play('ui_back');
+            onClose();
+          }}
+          style={{ padding: '2px 7px', minHeight: 26 }}
+        >
+          <UtilityIconSvg kind="close" size={13} />
         </button>
       </div>
 
@@ -55,11 +68,12 @@ export const DevDrawer: React.FC<DevDrawerProps> = ({
           style={{
             display: 'flex',
             justifyContent: 'space-between',
-            background: 'rgba(255,255,255,0.06)',
-            padding: '5px 8px',
-            borderRadius: 8,
+            background: '#231A15',
+            padding: '6px 9px',
+            borderRadius: 9,
+            fontFamily: 'var(--wl-font-mono)',
             fontSize: 11,
-            color: '#86efac',
+            color: '#A6E09B',
           }}
         >
           <span>{perfStats.fps} FPS</span>
@@ -68,40 +82,69 @@ export const DevDrawer: React.FC<DevDrawerProps> = ({
         </div>
       )}
 
-      <div style={{ color: '#94a3b8' }}>Jump to Level:</div>
-      <div style={{ display: 'flex', gap: 4 }}>
+      <div style={{ fontWeight: 700, color: '#D8CCB8' }}>Jump to Stage:</div>
+      <div style={{ display: 'flex', gap: 5 }}>
         {[1, 2, 3, 4, 5].map((l) => (
-          <button key={l} className="hud-btn" style={{ flex: 1, padding: '4px 0' }} onClick={() => onJumpLevel(l)}>
+          <button
+            key={l}
+            className="wl-btn wl-btn-parchment"
+            style={{ flex: 1, minHeight: 30, padding: '3px 0', fontSize: 13 }}
+            onClick={() => {
+              soundEngine.play('ui_confirm');
+              onJumpLevel(l);
+            }}
+          >
             {l}
           </button>
         ))}
       </div>
 
-      <button className="hud-btn" onClick={() => onAddCurrency(500, 500)}>
-        +500 Spirits & +500 Coins
+      <button
+        className="wl-btn wl-btn-amber"
+        style={{ minHeight: 32, fontSize: 12.5 }}
+        onClick={() => {
+          soundEngine.play('ui_confirm');
+          onAddCurrency(500, 500);
+        }}
+      >
+        +500 Spirits &amp; +500 Coins
       </button>
 
-      <button className="hud-btn" onClick={onAddBatch}>
+      <button
+        className="wl-btn wl-btn-parchment"
+        style={{ minHeight: 32, fontSize: 12.5 }}
+        onClick={() => {
+          soundEngine.play('ui_confirm');
+          onAddBatch();
+        }}
+      >
         +1 Batch (Expand Left)
       </button>
 
-      <div style={{ color: '#94a3b8' }}>Balance Duels:</div>
-      <div style={{ display: 'flex', gap: 4 }}>
-        <button className="hud-btn" style={{ flex: 1, fontSize: 11 }} onClick={() => onRunDuel('1v1')}>
-          1v1
-        </button>
-        <button className="hud-btn" style={{ flex: 1, fontSize: 11 }} onClick={() => onRunDuel('1v10')}>
-          1v10
-        </button>
-        <button className="hud-btn" style={{ flex: 1, fontSize: 11 }} onClick={() => onRunDuel('3v1')}>
-          3v1
-        </button>
+      <div style={{ fontWeight: 700, color: '#D8CCB8' }}>Balance Duels:</div>
+      <div style={{ display: 'flex', gap: 5 }}>
+        {(['1v1', '1v10', '3v1'] as const).map((preset) => (
+          <button
+            key={preset}
+            className="wl-btn wl-btn-emerald"
+            style={{ flex: 1, minHeight: 30, padding: '3px 0', fontSize: 12 }}
+            onClick={() => {
+              soundEngine.play('ui_confirm');
+              onRunDuel(preset);
+            }}
+          >
+            {preset}
+          </button>
+        ))}
       </div>
 
       <button
-        className="hud-btn"
-        style={{ borderColor: 'rgba(239,68,68,0.5)', color: '#fca5a5' }}
-        onClick={onResetSave}
+        className="wl-btn wl-btn-crimson"
+        style={{ minHeight: 32, fontSize: 12.5 }}
+        onClick={() => {
+          soundEngine.play('ui_error');
+          onResetSave();
+        }}
       >
         Reset Save
       </button>

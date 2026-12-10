@@ -1,58 +1,223 @@
 import React from 'react';
+import { soundEngine } from '../game/audio';
 import type { HudSnapshot } from '../game/types';
+import { BeetleEmblemSvg, MasteryStarSvg, RibbonHeaderSvg } from './woodlandSvg';
 
 interface ResultOverlayProps {
   hud: HudSnapshot;
   onReturnToPrep: () => void;
+  onReplayStage: () => void;
+  onQuitToMenu: () => void;
 }
 
-export const ResultOverlay: React.FC<ResultOverlayProps> = ({ hud, onReturnToPrep }) => {
+function getDefeatTip(level: number): string {
+  switch (level) {
+    case 1:
+      return 'TIP: Place Swordsmen in front and Archers behind to 1-hit Swarmers!';
+    case 2:
+      return 'TIP: Tank Beetles block Swordsmen — deploy Knights to pierce their armor!';
+    case 3:
+      return 'TIP: Spread melee units out and use Archers to snipe Acid Beetles!';
+    case 4:
+      return 'TIP: Unlock a second Batch & Wall Archers in Upgrades before Wave 4!';
+    default:
+      return 'TIP: Combine Knights, Archers, and Tower Mages to bring down Spiky Boss!';
+  }
+}
+
+export const ResultOverlay: React.FC<ResultOverlayProps> = ({
+  hud,
+  onReturnToPrep,
+  onReplayStage,
+  onQuitToMenu,
+}) => {
   if (hud.phase !== 'victory' && hud.phase !== 'defeat') return null;
   const isVictory = hud.phase === 'victory';
 
+  const integrityPct = Math.max(
+    0,
+    Math.min(100, Math.round((hud.fortressHp / Math.max(1, hud.fortressMaxHp)) * 100))
+  );
+  const stars = isVictory ? (integrityPct >= 85 ? 3 : integrityPct >= 50 ? 2 : 1) : 0;
+
   return (
     <div className="modal-backdrop">
-      <div className="modal-card" style={{ width: 'min(420px, 92vw)', padding: 22, textAlign: 'center', gap: 14 }}>
-        <div
-          style={{
-            fontSize: 24,
-            fontWeight: 800,
-            color: isVictory ? '#4ade80' : '#f87171',
-          }}
-        >
-          {isVictory ? 'Victory!' : 'Fortress Breached'}
-        </div>
-        <div style={{ fontSize: 13, color: '#cbd5e1' }}>
-          {isVictory
-            ? 'All bug waves eliminated. Surviving mushrooms returned to your courtyard.'
-            : 'You kept all earned Spirits & Coins. Rebuild and push back!'}
-        </div>
+      <div
+        className={`wl-modal-frame ${isVictory ? '' : 'is-stone'}`}
+        style={{ width: 'min(474px, 94vw)', marginTop: 20 }}
+      >
+        <div className={`wl-rivet ${isVictory ? '' : 'is-stone'}`} style={{ top: 10, left: 10 }} />
+        <div className={`wl-rivet ${isVictory ? '' : 'is-stone'}`} style={{ top: 10, right: 10 }} />
+        <div className={`wl-rivet ${isVictory ? '' : 'is-stone'}`} style={{ bottom: 10, left: 10 }} />
+        <div className={`wl-rivet ${isVictory ? '' : 'is-stone'}`} style={{ bottom: 10, right: 10 }} />
 
         <div
           style={{
-            display: 'grid',
-            gridTemplateColumns: '1fr 1fr',
-            gap: 8,
-            background: 'rgba(255,255,255,0.05)',
-            padding: 12,
-            borderRadius: 12,
-            fontSize: 13,
+            position: 'absolute',
+            top: -26,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 2,
           }}
         >
-          <div>Bugs Defeated</div>
-          <div style={{ fontWeight: 700 }}>{hud.bugsKilledThisRun}</div>
-          <div>Spirits Refunded</div>
-          <div style={{ fontWeight: 700, color: '#38bdf8' }}>+{hud.spiritsRefundedThisRun}</div>
-          <div>Coins Earned</div>
-          <div style={{ fontWeight: 700, color: '#facc15' }}>+{hud.coinsEarnedThisRun}</div>
-          <div>Survivors Returned</div>
-          <div style={{ fontWeight: 700, color: '#4ade80' }}>{hud.survivorsReturned}</div>
+          <RibbonHeaderSvg
+            title={isVictory ? 'STAGE VICTORY!' : 'CASTLE FALLEN'}
+            tone={isVictory ? 'emerald' : 'crimson'}
+            width={340}
+            height={50}
+          />
         </div>
 
-        <button className="hud-btn cta" onClick={onReturnToPrep} style={{ width: '100%' }}>
-          Return to Castle Prep
-        </button>
+        <div
+          className="wl-modal-body"
+          style={{ padding: '32px 22px 20px', alignItems: 'center', textAlign: 'center', gap: 14 }}
+        >
+          {isVictory ? (
+            /* 3 Mastery Stars Row (#prop-star-row) */
+            <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'center', gap: 12 }}>
+              <MasteryStarSvg filled={stars >= 1} size={44} />
+              <div style={{ marginBottom: 6 }}>
+                <MasteryStarSvg filled={stars >= 2} size={56} />
+              </div>
+              <MasteryStarSvg filled={stars >= 3} size={44} />
+            </div>
+          ) : (
+            <BeetleEmblemSvg size={64} />
+          )}
+
+          {/* Recessed Stat Ledger */}
+          <div
+            style={{
+              width: '100%',
+              background: 'var(--wl-parchment-inset)',
+              border: '2px solid var(--wl-parchment-border)',
+              borderRadius: 14,
+              padding: '10px 16px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+            }}
+          >
+            <LedgerRow label="BUGS DEFEATED" value={`${hud.bugsKilledThisRun}`} />
+            <div style={{ height: 1.5, background: '#C5A97C' }} />
+            <LedgerRow
+              label="CASTLE INTEGRITY"
+              value={`${integrityPct}%`}
+              valueColor={isVictory ? 'var(--wl-emerald-lo)' : 'var(--wl-crimson-lo)'}
+            />
+            <div style={{ height: 1.5, background: '#C5A97C' }} />
+            <LedgerRow
+              label="SPIRITS REFUNDED"
+              value={`+${hud.spiritsRefundedThisRun} S`}
+              valueColor="#0369a1"
+            />
+            <div style={{ height: 1.5, background: '#C5A97C' }} />
+            <LedgerRow
+              label="COINS EARNED"
+              value={`+${hud.coinsEarnedThisRun} C`}
+              valueColor="var(--wl-amber-lo)"
+            />
+            {isVictory && (
+              <>
+                <div style={{ height: 1.5, background: '#C5A97C' }} />
+                <LedgerRow
+                  label="SURVIVORS RETURNED"
+                  value={`${hud.survivorsReturned}`}
+                  valueColor="var(--wl-emerald-lo)"
+                />
+              </>
+            )}
+          </div>
+
+          {!isVictory && (
+            <div
+              style={{
+                width: '100%',
+                background: '#3B291E',
+                border: '2px solid var(--wl-ink)',
+                borderRadius: 12,
+                padding: '9px 12px',
+                fontSize: 12.5,
+                fontWeight: 700,
+                color: 'var(--wl-amber-hi)',
+              }}
+            >
+              {getDefeatTip(hud.level)}
+            </div>
+          )}
+
+          {/* Dual Action Footer */}
+          <div style={{ width: '100%', display: 'flex', gap: 12 }}>
+            {isVictory ? (
+              <>
+                <button
+                  className="wl-btn wl-btn-parchment"
+                  style={{ flex: 1 }}
+                  onClick={() => {
+                    soundEngine.play('ui_confirm');
+                    onReplayStage();
+                  }}
+                >
+                  REPLAY
+                </button>
+                <button
+                  className="wl-btn wl-btn-emerald"
+                  style={{ flex: 1.2 }}
+                  onClick={() => {
+                    soundEngine.play('ui_confirm');
+                    onReturnToPrep();
+                  }}
+                >
+                  NEXT STAGE
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  className="wl-btn wl-btn-parchment"
+                  style={{ flex: 1 }}
+                  onClick={() => {
+                    soundEngine.play('ui_back');
+                    onQuitToMenu();
+                  }}
+                >
+                  MAIN MENU
+                </button>
+                <button
+                  className="wl-btn wl-btn-crimson"
+                  style={{ flex: 1.2 }}
+                  onClick={() => {
+                    soundEngine.play('ui_confirm');
+                    onReturnToPrep();
+                  }}
+                >
+                  RETRY PREP
+                </button>
+              </>
+            )}
+          </div>
+        </div>
       </div>
     </div>
   );
 };
+
+const LedgerRow: React.FC<{
+  label: string;
+  value: string;
+  valueColor?: string;
+}> = ({ label, value, valueColor = 'var(--wl-ink)' }) => (
+  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+    <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--wl-timber-lo)' }}>{label}</span>
+    <span
+      style={{
+        fontFamily: 'var(--wl-font-display)',
+        fontSize: 15.5,
+        fontWeight: 800,
+        color: valueColor,
+      }}
+    >
+      {value}
+    </span>
+  </div>
+);

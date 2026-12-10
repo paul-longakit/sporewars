@@ -1,5 +1,7 @@
 import React, { useRef } from 'react';
+import { soundEngine } from '../game/audio';
 import type { HudSnapshot } from '../game/types';
+import { BeetleEmblemSvg, CastleEmblemSvg, MushroomCapIconSvg } from './woodlandSvg';
 
 interface BottomBattleBarProps {
   hud: HudSnapshot;
@@ -26,17 +28,20 @@ export const BottomBattleBar: React.FC<BottomBattleBarProps> = ({
   };
 
   return (
-    <div className="bottom-bar" style={{ flexWrap: 'nowrap' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 115 }}>
-        <span style={{ fontSize: 12, color: '#38bdf8', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-          <img src="./assets/icons/sword.png" alt="" width={14} height={14} /> {hud.aliveMushrooms}
-        </span>
-        <span style={{ fontSize: 12, color: '#f87171', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-          <img src="./assets/icons/boss.png" alt="" width={14} height={14} /> {hud.aliveBugs}
-        </span>
+    <div className="bottom-bar" style={{ flexWrap: 'nowrap', padding: '8px 14px' }}>
+      {/* Squad vs Swarm Counters */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 112 }}>
+        <div className="wl-pill" style={{ padding: '3px 9px 3px 5px', fontSize: 13 }} title="Alive Mushrooms">
+          <MushroomCapIconSvg size={18} />
+          <span>{hud.aliveMushrooms}</span>
+        </div>
+        <div className="wl-pill" style={{ padding: '3px 9px 3px 5px', fontSize: 13 }} title="Alive Bugs">
+          <BeetleEmblemSvg size={18} />
+          <span style={{ color: 'var(--wl-crimson-lo)' }}>{hud.aliveBugs}</span>
+        </div>
       </div>
 
-      {/* Interactive Minimap Radar */}
+      {/* Upgraded Battlefield Minimap Radar (#hud-minimap) */}
       <div
         ref={radarRef}
         onPointerDown={(e) => {
@@ -56,51 +61,105 @@ export const BottomBattleBar: React.FC<BottomBattleBarProps> = ({
         style={{
           position: 'relative',
           flex: 1,
-          height: 36,
-          background: 'rgba(10, 14, 12, 0.92)',
-          border: '1px solid rgba(255,255,255,0.2)',
+          height: 44,
+          background: 'linear-gradient(180deg, #2D2622, #3B312B 50%, #251F1B)',
+          border: '2.5px solid var(--wl-ink)',
           borderRadius: 999,
           overflow: 'hidden',
           cursor: 'grab',
           touchAction: 'none',
+          boxShadow: 'inset 0 2px 6px rgba(0, 0, 0, 0.55)',
         }}
         title="Click or drag to pan across the battlefield"
       >
-        {/* Castle marker */}
+        {/* Subtle Dirt Lane Strip */}
         <div
           style={{
             position: 'absolute',
-            left: '4.5%',
-            top: 4,
-            bottom: 4,
-            width: 3,
-            background: '#94a3b8',
-            borderRadius: 2,
+            left: 34,
+            right: 34,
+            top: 10,
+            bottom: 10,
+            borderRadius: 6,
+            background: 'linear-gradient(180deg, rgba(120, 91, 62, 0.42), rgba(89, 66, 44, 0.42))',
+            pointerEvents: 'none',
           }}
         />
 
-        {/* Unit & Bug dots */}
+        {/* Dashed Quarter Distance Markers */}
+        {[25, 50, 75].map((pct) => (
+          <div
+            key={pct}
+            style={{
+              position: 'absolute',
+              left: `${pct}%`,
+              top: 5,
+              bottom: 5,
+              borderLeft: '1.5px dashed rgba(250, 246, 238, 0.16)',
+              pointerEvents: 'none',
+            }}
+          />
+        ))}
+
+        {/* Left Endcap: Stone Castle Marker */}
+        <div
+          style={{
+            position: 'absolute',
+            left: 4,
+            top: '50%',
+            transform: 'translateY(-50%)',
+            pointerEvents: 'none',
+            zIndex: 2,
+          }}
+        >
+          <CastleEmblemSvg size={32} />
+        </div>
+
+        {/* Right Endcap: Swarm Lair Marker */}
+        <div
+          style={{
+            position: 'absolute',
+            right: 4,
+            top: '50%',
+            transform: 'translateY(-50%)',
+            pointerEvents: 'none',
+            zIndex: 2,
+          }}
+        >
+          <BeetleEmblemSvg size={30} />
+        </div>
+
+        {/* Unit & Bug Blips */}
         {hud.radarDots.map((dot, idx) => {
-          const size = dot.large ? 8 : 4;
+          const isBoss = dot.large && dot.team === 'bug';
+          const size = dot.large ? 9 : 5;
           return (
             <div
               key={idx}
               style={{
                 position: 'absolute',
                 left: `${dot.xNorm * 100}%`,
-                top: `${15 + dot.yNorm * 70}%`,
+                top: `${18 + dot.yNorm * 64}%`,
                 width: size,
                 height: size,
                 borderRadius: '50%',
                 transform: 'translate(-50%, -50%)',
-                background: dot.team === 'mushroom' ? '#38bdf8' : '#ef4444',
-                boxShadow: dot.large ? '0 0 6px #ef4444' : undefined,
+                background:
+                  dot.team === 'mushroom'
+                    ? '#73C966'
+                    : isBoss
+                    ? '#EC624E'
+                    : '#B37EE0',
+                border: isBoss ? '1.8px solid #FAF6EE' : '1.2px solid #231A15',
+                animation: isBoss ? 'wl-boss-pulse 1.2s infinite' : undefined,
+                zIndex: isBoss ? 3 : 1,
+                pointerEvents: 'none',
               }}
             />
           );
         })}
 
-        {/* Glowing Green Viewport Box */}
+        {/* Warm Spore Amber Camera Viewport Frame */}
         <div
           style={{
             position: 'absolute',
@@ -108,24 +167,38 @@ export const BottomBattleBar: React.FC<BottomBattleBarProps> = ({
             width: `${hud.viewportNorm.width * 100}%`,
             top: 2,
             bottom: 2,
-            border: '2px solid #22c55e',
-            borderRadius: 999,
-            background: 'rgba(34, 197, 94, 0.14)',
-            boxShadow: '0 0 10px rgba(34, 197, 94, 0.55)',
+            border: '3px solid #F4C158',
+            borderRadius: 10,
+            background: 'rgba(229, 169, 60, 0.16)',
+            boxShadow: '0 0 0 1px rgba(250, 246, 238, 0.65), 0 0 10px rgba(229, 169, 60, 0.5)',
             pointerEvents: 'none',
+            zIndex: 4,
           }}
         />
       </div>
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+      {/* Camera Auto-Focus & Speed */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <button
-          className={`hud-btn ${hud.autoFocus ? 'active' : ''}`}
-          onClick={onToggleAutoFocus}
+          className={`wl-btn ${hud.autoFocus ? 'wl-btn-emerald' : 'wl-btn-parchment'}`}
+          style={{ minHeight: 36, padding: '6px 12px', fontSize: 12.5 }}
+          onClick={() => {
+            soundEngine.play('ui_confirm');
+            onToggleAutoFocus();
+          }}
         >
-          Auto-Focus: {hud.autoFocus ? 'ON' : 'OFF'}
+          AUTO-FOCUS: {hud.autoFocus ? 'ON' : 'OFF'}
         </button>
-        <button className="hud-btn" onClick={onToggleSpeed} style={{ minWidth: 52 }}>
-          {hud.gameSpeed}x
+
+        <button
+          className={`wl-btn ${hud.gameSpeed === 2 ? 'wl-btn-amber' : 'wl-btn-parchment'}`}
+          style={{ minHeight: 36, minWidth: 52, padding: '6px 10px', fontSize: 13 }}
+          onClick={() => {
+            soundEngine.play('ui_confirm');
+            onToggleSpeed();
+          }}
+        >
+          {hud.gameSpeed}X
         </button>
       </div>
     </div>

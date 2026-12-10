@@ -32,8 +32,10 @@ export interface GlobalUpgrades {
 
 export interface GameSettings {
   muted: boolean;
+  sfxVolume: number; // 0..1
   gameSpeed: 1 | 2;
   autoFocus: boolean;
+  showFloatingNumbers: boolean;
 }
 
 export interface SporewarsSave {
@@ -59,6 +61,8 @@ export interface HudSnapshot {
   phase: GamePhase;
   level: number;
   levelName: string;
+  levelSubtitle: string;
+  highestLevelCleared: number;
   fortressHp: number;
   fortressMaxHp: number;
   spirits: number;
@@ -66,6 +70,13 @@ export interface HudSnapshot {
   nextBatchTimer: number;
   deployInterval: number;
   pendingBatches: number;
+  subWavesSpawned: number;
+  totalSubWaves: number;
+  nextSubWaveTimer: number;
+  hasBossInLevel: boolean;
+  boss: { name: string; hp: number; maxHp: number } | null;
+  unitCapUsed: number;
+  unitCapMax: number;
   aliveMushrooms: number;
   aliveBugs: number;
   totalBugsInLevel: number;
@@ -78,4 +89,6 @@ export interface HudSnapshot {
   autoFocus: boolean;
   gameSpeed: 1 | 2;
   muted: boolean;
+  sfxVolume: number;
+  showFloatingNumbers: boolean;
 }

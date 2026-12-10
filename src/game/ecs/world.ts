@@ -812,6 +812,7 @@ export class BattleWorld {
     if (target.hp > 0) return;
 
     target.alive = false;
+    const showNumbers = this.activeSave?.settings.showFloatingNumbers ?? true;
     if (target.team === 'mushroom') {
       // Remove from prep grid & 100% Spirit refund
       if (this.activeSave && target.originBatchIdx >= 0 && target.originSlotKey) {
@@ -821,16 +822,18 @@ export class BattleWorld {
       const refund = target.deploymentCost;
       if (this.activeSave) this.activeSave.spirits += refund;
       this.spiritsRefundedThisRun += refund;
-      this.effects.push({
-        kind: 'spirit',
-        x: target.x,
-        y: target.y - 14,
-        vy: -38,
-        text: `+${refund} Spirit`,
-        color: '#38bdf8',
-        life: 1.0,
-        maxLife: 1.0,
-      });
+      if (showNumbers) {
+        this.effects.push({
+          kind: 'spirit',
+          x: target.x,
+          y: target.y - 14,
+          vy: -38,
+          text: `+${refund} Spirit`,
+          color: '#38bdf8',
+          life: 1.0,
+          maxLife: 1.0,
+        });
+      }
       this.onSfx?.('spirit');
     } else {
       const lootMult = 1 + (this.activeSave?.globalUpgrades.lootLevel ?? 0) * 0.15;
@@ -838,16 +841,18 @@ export class BattleWorld {
       if (this.activeSave) this.activeSave.coins += coins;
       this.coinsEarnedThisRun += coins;
       this.bugsKilledThisRun += 1;
-      this.effects.push({
-        kind: 'coin',
-        x: target.x,
-        y: target.y - 14,
-        vy: -36,
-        text: `+${coins}`,
-        color: '#facc15',
-        life: 0.9,
-        maxLife: 0.9,
-      });
+      if (showNumbers) {
+        this.effects.push({
+          kind: 'coin',
+          x: target.x,
+          y: target.y - 14,
+          vy: -36,
+          text: `+${coins}`,
+          color: '#facc15',
+          life: 0.9,
+          maxLife: 0.9,
+        });
+      }
       this.onSfx?.('coin');
     }
   }
@@ -874,6 +879,57 @@ export class BattleWorld {
       }
     }
     this.onSfx?.('victory');
+  }
+
+  abortToPrep(): void {
+    this.resetContainers();
+    this.activeSave = null;
+    this.activeLevelDef = null;
+    this.phase = 'prep';
+    this.totalBugsInLevel = 0;
+    this.nextBatchTimer = 0;
+  }
+
+  getPendingBatchCount(): number {
+    return this.pendingBatches.length;
+  }
+
+  getWaveProgress(): {
+    spawned: number;
+    total: number;
+    nextWaveIn: number;
+    hasBossInLevel: boolean;
+  } {
+    const total = this.pendingSubWaves.length;
+    let spawned = 0;
+    let nextWaveIn = 0;
+    let foundNext = false;
+    let hasBossInLevel = false;
+
+    for (const w of this.pendingSubWaves) {
+      if (w.groups.some((g) => g.kind === 'spiky_boss')) hasBossInLevel = true;
+      if (w.spawned) {
+        spawned++;
+      } else if (!foundNext) {
+        foundNext = true;
+        nextWaveIn = Math.max(0, w.triggerTime - this.elapsed);
+      }
+    }
+
+    return { spawned, total, nextWaveIn, hasBossInLevel };
+  }
+
+  getActiveBoss(): { name: string; hp: number; maxHp: number } | null {
+    for (const u of this.units) {
+      if (u.alive && u.team === 'bug' && u.kind === 'spiky_boss') {
+        return {
+          name: ENEMY_STATS.spiky_boss.label,
+          hp: Math.max(0, Math.ceil(u.hp)),
+          maxHp: u.maxHp,
+        };
+      }
+    }
+    return null;
   }
 
   getFrontlineBounds(): { minX: number; maxX: number; count: number } {

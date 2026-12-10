@@ -26,12 +26,19 @@ import type {
 } from './game/types';
 import { defaultSave, resetSaveProgress, saveSystem } from './saveConfig';
 import { attachGameLifecycles, initRundotHost } from './sdk/rundot';
+import { AnnouncementRibbon, type RibbonAnnouncement } from './ui/AnnouncementRibbon';
+import { BossHealthBar } from './ui/BossHealthBar';
 import { BottomBattleBar } from './ui/BottomBattleBar';
 import { BottomPrepBar } from './ui/BottomPrepBar';
+import { ConfirmModal } from './ui/ConfirmModal';
 import { DevDrawer } from './ui/DevDrawer';
+import { MainMenu } from './ui/MainMenu';
+import { PauseSettingsModal } from './ui/PauseSettingsModal';
 import { ResultOverlay } from './ui/ResultOverlay';
+import { StageSelectModal } from './ui/StageSelectModal';
 import { TopBar } from './ui/TopBar';
 import { UpgradesModal } from './ui/UpgradesModal';
+import { WoodlandSvgDefs } from './ui/woodlandSvg';
 
 function buildHudSnapshot(
   world: BattleWorld,
@@ -48,17 +55,30 @@ function buildHudSnapshot(
     else aliveBugs++;
   }
   const levelDef = getLevelDef(save.level);
+  const waveProg = world.getWaveProgress();
+  const unitCapUsed = save.batches.reduce((sum, b) => sum + Object.keys(b.slots).length, 0);
+  const unitCapMax = save.batches.reduce((sum, b) => sum + b.rows * b.cols, 0);
+
   return {
     phase: world.phase,
     level: save.level,
     levelName: levelDef.name,
+    levelSubtitle: levelDef.subtitle,
+    highestLevelCleared: save.highestLevelCleared,
     fortressHp: world.fortressHp,
     fortressMaxHp: world.fortressMaxHp,
     spirits: save.spirits,
     coins: save.coins,
     nextBatchTimer: world.nextBatchTimer,
     deployInterval: world.deployInterval,
-    pendingBatches: 0,
+    pendingBatches: world.getPendingBatchCount(),
+    subWavesSpawned: waveProg.spawned,
+    totalSubWaves: waveProg.total,
+    nextSubWaveTimer: waveProg.nextWaveIn,
+    hasBossInLevel: waveProg.hasBossInLevel,
+    boss: world.getActiveBoss(),
+    unitCapUsed,
+    unitCapMax,
     aliveMushrooms,
     aliveBugs,
     totalBugsInLevel: world.totalBugsInLevel,
@@ -71,7 +91,50 @@ function buildHudSnapshot(
     autoFocus: save.settings.autoFocus,
     gameSpeed: save.settings.gameSpeed,
     muted: save.settings.muted,
+    sfxVolume: save.settings.sfxVolume,
+    showFloatingNumbers: save.settings.showFloatingNumbers,
   };
+}
+
+function countAffordableUpgrades(save: SporewarsSave, selectedBatchIdx: number): number {
+  const activeBatch = save.batches[selectedBatchIdx] ?? save.batches[0];
+  const budget = save.spirits + save.coins;
+  let count = 0;
+
+  if (
+    save.castleUpgrades.wallArchers < CASTLE_DEFENDER_STATS.wallArcher.maxCount &&
+    save.coins >= getWallArcherCost(save.castleUpgrades.wallArchers)
+  ) {
+    count++;
+  }
+  if (
+    save.castleUpgrades.towerMages < CASTLE_DEFENDER_STATS.towerMage.maxCount &&
+    save.coins >= getTowerMageCost(save.castleUpgrades.towerMages)
+  ) {
+    count++;
+  }
+  if (activeBatch.rows < MAX_BATCH_ROWS && save.coins >= getExpandRowsCost(activeBatch.rows)) {
+    count++;
+  }
+  if (activeBatch.cols < MAX_BATCH_COLS && save.coins >= getExpandColsCost(activeBatch.cols)) {
+    count++;
+  }
+  if (save.coins >= getBatchUnlockCost(save.batches.length)) {
+    count++;
+  }
+
+  const globalBases: Array<[keyof SporewarsSave['globalUpgrades'], number]> = [
+    ['hpLevel', 30],
+    ['atkLevel', 35],
+    ['deployTimerLevel', 45],
+    ['lootLevel', 40],
+  ];
+  for (const [key, base] of globalBases) {
+    if (budget >= getGlobalUpgradeCost(save.globalUpgrades[key], base)) {
+      count++;
+    }
+  }
+  return count;
 }
 
 export const App: React.FC = () => {
@@ -82,11 +145,20 @@ export const App: React.FC = () => {
   const atlasRef = useRef<SpriteAtlas>({});
   const renderer3dRef = useRef<ThreeRenderer25D | null>(null);
   const pausedRef = useRef(false);
+  const uiPausedRef = useRef(true);
   const edgePanRef = useRef<-1 | 0 | 1>(0);
   const keysRef = useRef<Set<string>>(new Set());
+  const hadBossRef = useRef(false);
+  const ribbonTimerRef = useRef<number | null>(null);
 
   const [ready, setReady] = useState(false);
   const [runMode, setRunMode] = useState<'host' | 'mock'>('mock');
+  const [screen, setScreen] = useState<'menu' | 'playing'>('menu');
+  const [stageSelectOpen, setStageSelectOpen] = useState(false);
+  const [pauseSettingsOpen, setPauseSettingsOpen] = useState(false);
+  const [confirmAction, setConfirmAction] = useState<'abandon' | 'quit' | null>(null);
+  const [announcement, setAnnouncement] = useState<RibbonAnnouncement | null>(null);
+
   const [activeTool, setActiveTool] = useState<PrepTool>('swordsman');
   const [selectionMode, setSelectionMode] = useState<SelectionMode>('single');
   const [selectedBatchIdx, setSelectedBatchIdx] = useState(0);
@@ -96,6 +168,19 @@ export const App: React.FC = () => {
     buildHudSnapshot(worldRef.current, saveRef.current, cameraRef.current, 1280, 720)
   );
   const [, setVersionTick] = useState(0);
+
+  uiPausedRef.current = screen === 'menu' || pauseSettingsOpen || confirmAction !== null;
+
+  const showRibbon = (title: string, tone: RibbonAnnouncement['tone']) => {
+    if (ribbonTimerRef.current !== null) {
+      window.clearTimeout(ribbonTimerRef.current);
+    }
+    setAnnouncement({ id: Date.now(), title, tone });
+    ribbonTimerRef.current = window.setTimeout(() => {
+      setAnnouncement(null);
+      ribbonTimerRef.current = null;
+    }, 2400);
+  };
 
   const syncHud = () => {
     const canvas = canvasRef.current;
@@ -120,6 +205,7 @@ export const App: React.FC = () => {
       saveRef.current = loadedSave;
       atlasRef.current = atlas;
       soundEngine.muted = loadedSave.settings.muted;
+      soundEngine.setVolume(loadedSave.settings.sfxVolume);
       cameraRef.current.focusPrepCourtyard(loadedSave.batches.length);
 
       saveSystem.attachLifecycleFlush();
@@ -142,6 +228,9 @@ export const App: React.FC = () => {
     return () => {
       mounted = false;
       unsubLifecycles?.();
+      if (ribbonTimerRef.current !== null) {
+        window.clearTimeout(ribbonTimerRef.current);
+      }
     };
   }, []);
 
@@ -171,11 +260,20 @@ export const App: React.FC = () => {
       const cw = canvas.clientWidth;
       const ch = canvas.clientHeight;
 
-      if (world.phase === 'battle') {
+      if (world.phase === 'battle' && !uiPausedRef.current) {
         const speedMult = save.settings.gameSpeed;
         for (let s = 0; s < speedMult; s++) {
           world.step(rawDt);
         }
+
+        const activeBoss = world.getActiveBoss();
+        if (!hadBossRef.current && activeBoss !== null) {
+          hadBossRef.current = true;
+          showRibbon('⚠ BOSS APPROACHING ⚠', 'violet');
+        } else if (activeBoss === null && world.phase !== 'battle') {
+          hadBossRef.current = false;
+        }
+
         if (world.phase !== 'battle') {
           saveSystem.save();
           syncHud();
@@ -185,6 +283,7 @@ export const App: React.FC = () => {
       let panDir: -1 | 0 | 1 = edgePanRef.current;
       if (keysRef.current.has('ArrowLeft') || keysRef.current.has('KeyA')) panDir = -1;
       if (keysRef.current.has('ArrowRight') || keysRef.current.has('KeyD')) panDir = 1;
+      if (uiPausedRef.current) panDir = 0;
 
       camera.update(rawDt, cw, ch, save.batches.length, {
         isBattle: world.phase === 'battle',
@@ -223,9 +322,48 @@ export const App: React.FC = () => {
     return () => cancelAnimationFrame(rafId);
   }, [ready, selectedBatchIdx]);
 
-  // Keyboard panning
+  // Keyboard panning & HUD shortcuts
   useEffect(() => {
-    const down = (e: KeyboardEvent) => keysRef.current.add(e.code);
+    const down = (e: KeyboardEvent) => {
+      keysRef.current.add(e.code);
+
+      if (e.code === 'F9') {
+        e.preventDefault();
+        setDevOpen((o) => !o);
+        return;
+      }
+
+      if (e.code === 'Escape') {
+        if (confirmAction !== null) {
+          setConfirmAction(null);
+        } else if (stageSelectOpen) {
+          setStageSelectOpen(false);
+        } else if (upgradesOpen) {
+          setUpgradesOpen(false);
+        } else if (pauseSettingsOpen) {
+          setPauseSettingsOpen(false);
+        } else if (devOpen) {
+          setDevOpen(false);
+        } else if (screen === 'playing' && worldRef.current.phase !== 'victory' && worldRef.current.phase !== 'defeat') {
+          setPauseSettingsOpen(true);
+        }
+        return;
+      }
+
+      if (
+        screen === 'playing' &&
+        worldRef.current.phase === 'prep' &&
+        !upgradesOpen &&
+        !pauseSettingsOpen &&
+        confirmAction === null
+      ) {
+        if (e.key === '1') setActiveTool('swordsman');
+        else if (e.key === '2') setActiveTool('archer');
+        else if (e.key === '3') setActiveTool('knight');
+        else if (e.key === '4') setActiveTool('sell');
+      }
+    };
+
     const up = (e: KeyboardEvent) => keysRef.current.delete(e.code);
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
@@ -233,7 +371,7 @@ export const App: React.FC = () => {
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', up);
     };
-  }, []);
+  }, [screen, stageSelectOpen, upgradesOpen, pauseSettingsOpen, confirmAction, devOpen]);
 
   const spendBudget = (cost: number): boolean => {
     const save = saveRef.current;
@@ -245,7 +383,7 @@ export const App: React.FC = () => {
   };
 
   const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>, isRightClick = false) => {
-    if (worldRef.current.phase !== 'prep') return;
+    if (screen !== 'playing' || uiPausedRef.current || worldRef.current.phase !== 'prep') return;
     const worldPt = renderer3dRef.current?.screenToWorld(e.clientX, e.clientY);
     if (!worldPt) return;
 
@@ -297,6 +435,7 @@ export const App: React.FC = () => {
                 changed = true;
               }
               if (changed) soundEngine.play('place');
+              else soundEngine.play('ui_error');
             }
 
             if (changed) {
@@ -326,14 +465,41 @@ export const App: React.FC = () => {
   const handleStartWave = () => {
     const save = saveRef.current;
     const levelDef = getLevelDef(save.level);
+    hadBossRef.current = false;
     worldRef.current.startLevel(save, levelDef);
     cameraRef.current.focusBattleStart();
+    showRibbon(`STAGE ${levelDef.level}: ${levelDef.name.toUpperCase()}`, 'emerald');
     syncHud();
   };
 
   const handleReturnToPrep = () => {
-    worldRef.current.phase = 'prep';
+    hadBossRef.current = false;
+    worldRef.current.abortToPrep();
     cameraRef.current.focusPrepCourtyard(saveRef.current.batches.length);
+    saveSystem.save();
+    syncHud();
+  };
+
+  const handleReplayStage = () => {
+    const save = saveRef.current;
+    if (hud.phase === 'victory' && save.level > 1 && save.highestLevelCleared >= save.level - 1) {
+      // If handleVictory already incremented save.level, step back to replay the stage just cleared
+      const clearedLevel = Math.min(5, save.level - 1);
+      if (save.highestLevelCleared >= clearedLevel) {
+        save.level = clearedLevel;
+      }
+    }
+    handleReturnToPrep();
+  };
+
+  const handleQuitToMenu = () => {
+    hadBossRef.current = false;
+    setConfirmAction(null);
+    setPauseSettingsOpen(false);
+    setUpgradesOpen(false);
+    worldRef.current.abortToPrep();
+    cameraRef.current.focusPrepCourtyard(saveRef.current.batches.length);
+    setScreen('menu');
     saveSystem.save();
     syncHud();
   };
@@ -341,9 +507,12 @@ export const App: React.FC = () => {
   const save = saveRef.current;
   const totalPlacedUnits = save.batches.reduce((s, b) => s + Object.keys(b.slots).length, 0);
   const mergeableCount = save.batches.reduce((s, b) => s + countMergeablePairs(b), 0);
+  const affordableUpgradesCount = countAffordableUpgrades(save, selectedBatchIdx);
 
   return (
     <div className="game-shell">
+      <WoodlandSvgDefs />
+
       <canvas
         ref={canvasRef}
         className="game-canvas"
@@ -353,12 +522,17 @@ export const App: React.FC = () => {
           handleCanvasClick(e, true);
         }}
         onWheel={(e) => {
+          if (screen !== 'playing' || uiPausedRef.current) return;
           const cw = canvasRef.current?.clientWidth || window.innerWidth;
           const ch = canvasRef.current?.clientHeight || window.innerHeight;
           const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
           cameraRef.current.panWorldDelta(delta * 1.4, cw, ch, saveRef.current.batches.length);
         }}
         onMouseMove={(e) => {
+          if (screen !== 'playing' || uiPausedRef.current) {
+            edgePanRef.current = 0;
+            return;
+          }
           const w = window.innerWidth;
           if (e.clientX < 44) edgePanRef.current = -1;
           else if (e.clientX > w - 44) edgePanRef.current = 1;
@@ -369,54 +543,134 @@ export const App: React.FC = () => {
         }}
       />
 
-      <TopBar
-        hud={hud}
-        runMode={runMode}
-        onToggleMute={() => {
-          save.settings.muted = !save.settings.muted;
-          soundEngine.muted = save.settings.muted;
-          saveSystem.save();
-          syncHud();
-        }}
-        onToggleDev={() => setDevOpen((o) => !o)}
-      />
-
-      {hud.phase === 'prep' && (
-        <BottomPrepBar
-          activeTool={activeTool}
-          selectionMode={selectionMode}
-          mergeableCount={mergeableCount}
-          spirits={save.spirits}
-          coins={save.coins}
-          totalPlacedUnits={totalPlacedUnits}
-          batchCount={save.batches.length}
-          selectedBatchIdx={selectedBatchIdx}
-          onFocusBatch={(idx) => {
-            setSelectedBatchIdx(idx);
-            const cw = canvasRef.current?.clientWidth || window.innerWidth;
-            const ch = canvasRef.current?.clientHeight || window.innerHeight;
-            cameraRef.current.focusBatch(idx, save.batches.length, cw, ch);
+      {screen === 'menu' && (
+        <MainMenu
+          hud={hud}
+          onPlay={() => {
+            setScreen('playing');
+            cameraRef.current.focusPrepCourtyard(save.batches.length);
             syncHud();
           }}
-          onSelectTool={setActiveTool}
-          onSelectMode={setSelectionMode}
-          onMerge={handleMerge}
-          onOpenUpgrades={() => setUpgradesOpen(true)}
-          onStartWave={handleStartWave}
+          onOpenStageSelect={() => setStageSelectOpen(true)}
+          onOpenSettings={() => setPauseSettingsOpen(true)}
         />
       )}
 
-      {hud.phase === 'battle' && (
-        <BottomBattleBar
-          hud={hud}
-          onRadarSeek={(normX) => {
-            save.settings.autoFocus = false;
-            const cw = canvasRef.current?.clientWidth || window.innerWidth;
-            cameraRef.current.setViewportCenterFromRadar(normX, cw, save.batches.length);
+      {screen === 'playing' && (
+        <>
+          <TopBar
+            hud={hud}
+            onToggleMute={() => {
+              save.settings.muted = !save.settings.muted;
+              soundEngine.muted = save.settings.muted;
+              if (!save.settings.muted) soundEngine.play('ui_confirm');
+              saveSystem.save();
+              syncHud();
+            }}
+            onToggleSpeed={() => {
+              save.settings.gameSpeed = save.settings.gameSpeed === 1 ? 2 : 1;
+              saveSystem.save();
+              syncHud();
+            }}
+            onOpenPause={() => setPauseSettingsOpen(true)}
+          />
+
+          {hud.phase === 'battle' && <BossHealthBar boss={hud.boss} />}
+
+          <AnnouncementRibbon announcement={announcement} />
+
+          {hud.phase === 'prep' && (
+            <BottomPrepBar
+              activeTool={activeTool}
+              selectionMode={selectionMode}
+              mergeableCount={mergeableCount}
+              affordableUpgradesCount={affordableUpgradesCount}
+              spirits={save.spirits}
+              coins={save.coins}
+              totalPlacedUnits={totalPlacedUnits}
+              batchCount={save.batches.length}
+              selectedBatchIdx={selectedBatchIdx}
+              onFocusBatch={(idx) => {
+                setSelectedBatchIdx(idx);
+                const cw = canvasRef.current?.clientWidth || window.innerWidth;
+                const ch = canvasRef.current?.clientHeight || window.innerHeight;
+                cameraRef.current.focusBatch(idx, save.batches.length, cw, ch);
+                syncHud();
+              }}
+              onSelectTool={setActiveTool}
+              onSelectMode={setSelectionMode}
+              onMerge={handleMerge}
+              onOpenUpgrades={() => setUpgradesOpen(true)}
+              onStartWave={handleStartWave}
+            />
+          )}
+
+          {hud.phase === 'battle' && (
+            <BottomBattleBar
+              hud={hud}
+              onRadarSeek={(normX) => {
+                save.settings.autoFocus = false;
+                const cw = canvasRef.current?.clientWidth || window.innerWidth;
+                cameraRef.current.setViewportCenterFromRadar(normX, cw, save.batches.length);
+                syncHud();
+              }}
+              onToggleAutoFocus={() => {
+                save.settings.autoFocus = !save.settings.autoFocus;
+                saveSystem.save();
+                syncHud();
+              }}
+              onToggleSpeed={() => {
+                save.settings.gameSpeed = save.settings.gameSpeed === 1 ? 2 : 1;
+                saveSystem.save();
+                syncHud();
+              }}
+            />
+          )}
+        </>
+      )}
+
+      {stageSelectOpen && (
+        <StageSelectModal
+          currentLevel={save.level}
+          highestLevelCleared={save.highestLevelCleared}
+          onSelectLevel={(lvl) => {
+            save.level = lvl;
+            worldRef.current.abortToPrep();
+            setStageSelectOpen(false);
+            setScreen('playing');
+            cameraRef.current.focusPrepCourtyard(save.batches.length);
+            saveSystem.save();
+            syncHud();
+          }}
+          onClose={() => setStageSelectOpen(false)}
+        />
+      )}
+
+      {pauseSettingsOpen && (
+        <PauseSettingsModal
+          context={screen === 'menu' ? 'menu' : 'playing'}
+          phase={hud.phase}
+          settings={save.settings}
+          onClose={() => setPauseSettingsOpen(false)}
+          onChangeVolume={(vol) => {
+            save.settings.sfxVolume = vol;
+            soundEngine.setVolume(vol);
+            saveSystem.save();
+            syncHud();
+          }}
+          onToggleMuted={() => {
+            save.settings.muted = !save.settings.muted;
+            soundEngine.muted = save.settings.muted;
+            saveSystem.save();
             syncHud();
           }}
           onToggleAutoFocus={() => {
             save.settings.autoFocus = !save.settings.autoFocus;
+            saveSystem.save();
+            syncHud();
+          }}
+          onToggleFloatingNumbers={() => {
+            save.settings.showFloatingNumbers = !save.settings.showFloatingNumbers;
             saveSystem.save();
             syncHud();
           }}
@@ -425,6 +679,40 @@ export const App: React.FC = () => {
             saveSystem.save();
             syncHud();
           }}
+          onOpenDev={() => {
+            setPauseSettingsOpen(false);
+            setDevOpen(true);
+          }}
+          onAbandonWave={() => setConfirmAction('abandon')}
+          onQuitToMenu={() => {
+            if (hud.phase === 'battle') {
+              setConfirmAction('quit');
+            } else {
+              handleQuitToMenu();
+            }
+          }}
+        />
+      )}
+
+      {confirmAction !== null && (
+        <ConfirmModal
+          title={confirmAction === 'abandon' ? 'ABANDON WAVE?' : 'QUIT TO MENU?'}
+          message={
+            confirmAction === 'abandon'
+              ? 'Your current wave progress will be lost and you will return to Castle Prep.'
+              : 'Your current wave will end and you will return to the Main Menu.'
+          }
+          confirmLabel={confirmAction === 'abandon' ? 'ABANDON' : 'QUIT'}
+          onConfirm={() => {
+            if (confirmAction === 'abandon') {
+              setConfirmAction(null);
+              setPauseSettingsOpen(false);
+              handleReturnToPrep();
+            } else {
+              handleQuitToMenu();
+            }
+          }}
+          onCancel={() => setConfirmAction(null)}
         />
       )}
 
@@ -514,15 +802,25 @@ export const App: React.FC = () => {
         />
       )}
 
-      <ResultOverlay hud={hud} onReturnToPrep={handleReturnToPrep} />
+      {screen === 'playing' && (
+        <ResultOverlay
+          hud={hud}
+          onReturnToPrep={handleReturnToPrep}
+          onReplayStage={handleReplayStage}
+          onQuitToMenu={handleQuitToMenu}
+        />
+      )}
 
       <DevDrawer
         open={devOpen}
+        runMode={runMode}
         perfStats={renderer3dRef.current?.getPerfStats()}
         onClose={() => setDevOpen(false)}
         onJumpLevel={(lvl) => {
           save.level = lvl;
-          worldRef.current.phase = 'prep';
+          worldRef.current.abortToPrep();
+          setScreen('playing');
+          cameraRef.current.focusPrepCourtyard(save.batches.length);
           saveSystem.save();
           syncHud();
         }}
@@ -543,6 +841,7 @@ export const App: React.FC = () => {
           syncHud();
         }}
         onRunDuel={(preset) => {
+          setScreen('playing');
           if (preset === '1v1') {
             worldRef.current.spawnTestDuel([{ kind: 'swordsman', count: 1 }], [{ kind: 'swarmer', count: 1 }]);
           } else if (preset === '1v10') {
@@ -555,7 +854,7 @@ export const App: React.FC = () => {
         }}
         onResetSave={() => {
           saveRef.current = resetSaveProgress();
-          worldRef.current.phase = 'prep';
+          worldRef.current.abortToPrep();
           cameraRef.current.focusPrepCourtyard(saveRef.current.batches.length);
           syncHud();
         }}

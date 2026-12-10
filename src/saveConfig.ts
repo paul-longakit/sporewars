@@ -36,10 +36,54 @@ export function defaultSave(): SporewarsSave {
     },
     settings: {
       muted: false,
+      sfxVolume: 0.85,
       gameSpeed: 1,
       autoFocus: true,
+      showFloatingNumbers: true,
     },
   };
+}
+
+export function validateSave(s: SporewarsSave, def: SporewarsSave): void {
+  if (typeof s.level !== 'number' || s.level < 1 || s.level > 5) s.level = def.level;
+  if (typeof s.highestLevelCleared !== 'number' || s.highestLevelCleared < 0) {
+    s.highestLevelCleared = 0;
+  }
+  if (!(s.spirits >= 0)) s.spirits = def.spirits;
+  if (!(s.coins >= 0)) s.coins = def.coins;
+
+  if (!Array.isArray(s.batches) || s.batches.length === 0) {
+    s.batches = def.batches;
+  } else {
+    s.batches = s.batches.map((b) => ({
+      rows: typeof b?.rows === 'number' ? Math.max(5, Math.min(20, b.rows)) : 5,
+      cols: typeof b?.cols === 'number' ? Math.max(4, Math.min(10, b.cols)) : 4,
+      slots: b?.slots && typeof b.slots === 'object' ? b.slots : {},
+    }));
+  }
+
+  if (typeof s.castleUpgrades !== 'object' || !s.castleUpgrades) {
+    s.castleUpgrades = def.castleUpgrades;
+  }
+  fillMissing(s.castleUpgrades, def.castleUpgrades);
+
+  if (typeof s.globalUpgrades !== 'object' || !s.globalUpgrades) {
+    s.globalUpgrades = def.globalUpgrades;
+  }
+  fillMissing(s.globalUpgrades, def.globalUpgrades);
+
+  if (typeof s.settings !== 'object' || !s.settings) {
+    s.settings = def.settings;
+  }
+  fillMissing(s.settings, def.settings);
+  if (typeof s.settings.sfxVolume !== 'number' || !Number.isFinite(s.settings.sfxVolume)) {
+    s.settings.sfxVolume = def.settings.sfxVolume;
+  } else {
+    s.settings.sfxVolume = Math.max(0, Math.min(1, s.settings.sfxVolume));
+  }
+  if (typeof s.settings.showFloatingNumbers !== 'boolean') {
+    s.settings.showFloatingNumbers = def.settings.showFloatingNumbers;
+  }
 }
 
 export const saveSystem = createSaveSystem<SporewarsSave>({
@@ -47,39 +91,7 @@ export const saveSystem = createSaveSystem<SporewarsSave>({
   version: 1,
   defaultSave,
   migrations: {},
-  validate(s, def) {
-    if (typeof s.level !== 'number' || s.level < 1 || s.level > 5) s.level = def.level;
-    if (typeof s.highestLevelCleared !== 'number' || s.highestLevelCleared < 0) {
-      s.highestLevelCleared = 0;
-    }
-    if (!(s.spirits >= 0)) s.spirits = def.spirits;
-    if (!(s.coins >= 0)) s.coins = def.coins;
-
-    if (!Array.isArray(s.batches) || s.batches.length === 0) {
-      s.batches = def.batches;
-    } else {
-      s.batches = s.batches.map((b) => ({
-        rows: typeof b?.rows === 'number' ? Math.max(5, Math.min(20, b.rows)) : 5,
-        cols: typeof b?.cols === 'number' ? Math.max(4, Math.min(10, b.cols)) : 4,
-        slots: b?.slots && typeof b.slots === 'object' ? b.slots : {},
-      }));
-    }
-
-    if (typeof s.castleUpgrades !== 'object' || !s.castleUpgrades) {
-      s.castleUpgrades = def.castleUpgrades;
-    }
-    fillMissing(s.castleUpgrades, def.castleUpgrades);
-
-    if (typeof s.globalUpgrades !== 'object' || !s.globalUpgrades) {
-      s.globalUpgrades = def.globalUpgrades;
-    }
-    fillMissing(s.globalUpgrades, def.globalUpgrades);
-
-    if (typeof s.settings !== 'object' || !s.settings) {
-      s.settings = def.settings;
-    }
-    fillMissing(s.settings, def.settings);
-  },
+  validate: (s, def) => validateSave(s as unknown as SporewarsSave, def),
 });
 
 export function resetSaveProgress(): SporewarsSave {
