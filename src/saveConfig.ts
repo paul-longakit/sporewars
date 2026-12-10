@@ -40,6 +40,8 @@ export function defaultSave(): SporewarsSave {
       gameSpeed: 1,
       autoFocus: true,
       showFloatingNumbers: true,
+      graphicsQuality: 'auto',
+      autoFullscreen: true,
     },
   };
 }
@@ -83,6 +85,16 @@ export function validateSave(s: SporewarsSave, def: SporewarsSave): void {
   }
   if (typeof s.settings.showFloatingNumbers !== 'boolean') {
     s.settings.showFloatingNumbers = def.settings.showFloatingNumbers;
+  }
+  if (
+    s.settings.graphicsQuality !== 'auto' &&
+    s.settings.graphicsQuality !== 'high' &&
+    s.settings.graphicsQuality !== 'low'
+  ) {
+    s.settings.graphicsQuality = def.settings.graphicsQuality;
+  }
+  if (typeof s.settings.autoFullscreen !== 'boolean') {
+    s.settings.autoFullscreen = def.settings.autoFullscreen;
   }
 }
 

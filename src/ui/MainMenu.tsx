@@ -2,6 +2,7 @@ import React from 'react';
 import { soundEngine } from '../game/audio';
 import { getLevelDef } from '../game/levels';
 import type { HudSnapshot } from '../game/types';
+import type { LayoutMode } from '../helpers/platform';
 import {
   CoinIconSvg,
   CommanderMorelPortraitSvg,
@@ -13,6 +14,7 @@ import {
 
 interface MainMenuProps {
   hud: HudSnapshot;
+  layoutMode?: LayoutMode;
   onPlay: () => void;
   onOpenStageSelect: () => void;
   onOpenSettings: () => void;
@@ -20,11 +22,13 @@ interface MainMenuProps {
 
 export const MainMenu: React.FC<MainMenuProps> = ({
   hud,
+  layoutMode = 'desktop',
   onPlay,
   onOpenStageSelect,
   onOpenSettings,
 }) => {
   const levelDef = getLevelDef(hud.level);
+  const isPhone = layoutMode === 'phone';
 
   return (
     <div
@@ -43,7 +47,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
     >
       <div
         className="wl-modal-frame"
-        style={{ width: 'min(470px, 94vw)', marginTop: 18 }}
+        style={{ width: isPhone ? 'min(440px, 92vw)' : 'min(450px, 94vw)', marginTop: isPhone ? 12 : 18 }}
       >
         <div className="wl-rivet" style={{ top: 10, left: 10 }} />
         <div className="wl-rivet" style={{ top: 10, right: 10 }} />
@@ -54,7 +58,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
         <div
           style={{
             position: 'absolute',
-            top: -42,
+            top: isPhone ? -24 : -38,
             left: '50%',
             transform: 'translateX(-50%)',
             display: 'flex',
@@ -64,20 +68,25 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           }}
         >
           <div style={{ filter: 'drop-shadow(0 5px 8px rgba(20,14,11,0.45))' }}>
-            <CommanderMorelPortraitSvg size={74} />
+            <CommanderMorelPortraitSvg size={isPhone ? 46 : 68} />
           </div>
-          <div style={{ marginTop: -12 }}>
-            <RibbonHeaderSvg title="SPOREWARS" tone="crimson" width={310} height={46} />
+          <div style={{ marginTop: isPhone ? -8 : -11 }}>
+            <RibbonHeaderSvg
+              title="SPOREWARS"
+              tone="crimson"
+              width={isPhone ? 230 : 295}
+              height={isPhone ? 36 : 44}
+            />
           </div>
         </div>
 
         <div
           className="wl-modal-body"
           style={{
-            padding: '74px 24px 22px',
+            padding: isPhone ? '42px 16px 12px' : '62px 24px 20px',
             alignItems: 'center',
             textAlign: 'center',
-            gap: 12,
+            gap: isPhone ? 7 : 10,
           }}
         >
           <div

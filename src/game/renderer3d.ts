@@ -10,7 +10,7 @@ import {
 } from './config';
 import { BattleWorld, getSlotWorldPos } from './ecs/world';
 import { formatTier } from './merge';
-import type { SporewarsSave } from './types';
+import type { GraphicsQuality, SporewarsSave } from './types';
 
 const SCALE = 0.04;
 const TILE = 3.2;
@@ -30,6 +30,7 @@ export interface Prep3DRenderState {
   selectedBatchIdx: number;
   highlightedSlots: Set<string>;
   mergeableSlots: Set<string>;
+  mergeVersion?: number;
 }
 
 export interface PerfStats {
@@ -139,17 +140,33 @@ export class ThreeRenderer25D {
   private readonly unitPlaneGeo = new THREE.PlaneGeometry(1, 1);
   private readonly auraGeo = new THREE.PlaneGeometry(1.5, 1.5);
   private readonly hpGeo = new THREE.PlaneGeometry(1.1, 0.14);
+  private readonly tierGeo = new THREE.PlaneGeometry(0.9, 0.42);
+  private readonly projGeo = new THREE.PlaneGeometry(1, 0.45);
+  private readonly trailGeo = new THREE.PlaneGeometry(0.9, 0.9);
+  private readonly burstGeo = new THREE.PlaneGeometry(1, 1);
+  private readonly acidGeo = new THREE.CircleGeometry(1, 16);
+  private readonly slotGeo = new THREE.PlaneGeometry(1.42, 1.42);
+
+  private readonly tmpNdc = new THREE.Vector2();
+  private readonly tmpHit = new THREE.Vector3();
+  private readonly seenIds = new Set<number>();
 
   private readonly shadowInstanced: THREE.InstancedMesh;
   private readonly shadowDummy = new THREE.Object3D();
 
   private readonly combatVisuals = new Map<number, BillboardVisual>();
+  private readonly freeCombatVisuals: BillboardVisual[] = [];
   private readonly prepVisuals: BillboardVisual[] = [];
   private readonly defenderVisuals: BillboardVisual[] = [];
   private readonly projMeshes: THREE.Mesh[] = [];
   private readonly trailMeshes: THREE.Mesh[] = [];
   private readonly burstMeshes: THREE.Mesh[] = [];
   private readonly acidMeshes: THREE.Mesh[] = [];
+
+  private maxDpr = 1.5;
+  private qualityTier: 'high' | 'medium' | 'low' = 'high';
+  private lastHighlightKey = '';
+  private lastMergeVersion = -1;
 
   private readonly worldGroup = new THREE.Group();
   private readonly kenneyModels = new Map<string, THREE.Object3D>();
@@ -186,6 +203,8 @@ export class ThreeRenderer25D {
 
     this.unitPlaneGeo.translate(0, 0.5, 0);
     this.auraGeo.translate(0, 0.5, -0.04);
+    this.acidGeo.rotateX(-Math.PI / 2);
+    this.slotGeo.rotateX(-Math.PI / 2);
 
     this.glowTex = createSoftGlowTexture();
     this.streakTex = createBlurStreakTexture();
@@ -610,11 +629,14 @@ export class ThreeRenderer25D {
     const sig = prep.save.batches.map((b) => `${b.rows}x${b.cols}`).join('|');
     if (sig !== this.lastBatchSignature) {
       this.lastBatchSignature = sig;
-      for (const m of this.slotMeshes.values()) this.prepGridGroup.remove(m);
+      this.lastHighlightKey = '__dirty__';
+      for (const m of this.slotMeshes.values()) {
+        this.prepGridGroup.remove(m);
+        (m.material as THREE.Material).dispose();
+      }
       this.slotMeshes.clear();
 
-      const slotGeo = new THREE.PlaneGeometry(1.42, 1.42);
-      slotGeo.rotateX(-Math.PI / 2);
+      const slotGeo = this.slotGeo;
       for (let bIdx = 0; bIdx < prep.save.batches.length; bIdx++) {
         const b = prep.save.batches[bIdx];
         for (let r = 0; r < b.rows; r++) {
@@ -634,6 +656,15 @@ export class ThreeRenderer25D {
       }
     }
 
+    const highlightKey =
+      prep.highlightedSlots.size === 0 ? '' : Array.from(prep.highlightedSlots).join('|');
+    const mergeVersion = prep.mergeVersion ?? 0;
+    if (highlightKey === this.lastHighlightKey && mergeVersion === this.lastMergeVersion) {
+      return;
+    }
+    this.lastHighlightKey = highlightKey;
+    this.lastMergeVersion = mergeVersion;
+
     for (const [fullKey, mesh] of this.slotMeshes) {
       const mat = mesh.material as THREE.MeshBasicMaterial;
       if (prep.highlightedSlots.has(fullKey)) {
@@ -651,17 +682,45 @@ export class ThreeRenderer25D {
 
   screenToWorld(clientX: number, clientY: number): { x: number; y: number } | null {
     const rect = this.renderer.domElement.getBoundingClientRect();
-    const ndc = new THREE.Vector2(
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    this.tmpNdc.set(
       ((clientX - rect.left) / rect.width) * 2 - 1,
       -((clientY - rect.top) / rect.height) * 2 + 1
     );
-    this.raycaster.setFromCamera(ndc, this.camera);
-    const hit = new THREE.Vector3();
-    if (!this.raycaster.ray.intersectPlane(this.groundPlane, hit)) return null;
+    this.raycaster.setFromCamera(this.tmpNdc, this.camera);
+    if (!this.raycaster.ray.intersectPlane(this.groundPlane, this.tmpHit)) return null;
     return {
-      x: hit.x / SCALE,
-      y: hit.z / SCALE + CENTER_WORLD_Y,
+      x: this.tmpHit.x / SCALE,
+      y: this.tmpHit.z / SCALE + CENTER_WORLD_Y,
     };
+  }
+
+  setQuality(setting: GraphicsQuality, isPhone: boolean): void {
+    const resolved: 'high' | 'medium' | 'low' =
+      setting === 'auto' ? (isPhone ? 'medium' : 'high') : setting;
+    if (resolved === this.qualityTier) return;
+    this.qualityTier = resolved;
+
+    if (resolved === 'high') {
+      this.maxDpr = 1.5;
+      this.sunLight.castShadow = true;
+      this.sunLight.shadow.mapSize.set(1024, 1024);
+      this.renderer.shadowMap.autoUpdate = true;
+    } else if (resolved === 'medium') {
+      this.maxDpr = 1.25;
+      this.sunLight.castShadow = true;
+      this.sunLight.shadow.mapSize.set(512, 512);
+      this.renderer.shadowMap.autoUpdate = true;
+    } else {
+      this.maxDpr = 1.0;
+      this.sunLight.castShadow = false;
+      this.renderer.shadowMap.autoUpdate = false;
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+
+    this.sunLight.shadow.map?.dispose();
+    this.sunLight.shadow.map = null;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.maxDpr));
   }
 
   render(
@@ -684,7 +743,7 @@ export class ThreeRenderer25D {
       this.rebuildKenneyWorld(prep.save.batches.length, maxRows);
     }
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    const dpr = Math.min(window.devicePixelRatio || 1, this.maxDpr);
     if (
       this.renderer.domElement.width !== Math.floor(width * dpr) ||
       this.renderer.domElement.height !== Math.floor(height * dpr)
@@ -801,15 +860,17 @@ export class ThreeRenderer25D {
       this.defenderVisuals[i].group.visible = false;
     }
 
-    // 3. Active combat units
-    const seenIds = new Set<number>();
+    // 3. Active combat units (pooled visuals)
+    const seenIds = this.seenIds;
+    seenIds.clear();
     if (!isPrep) {
       for (const u of world.units) {
         if (!u.alive) continue;
         seenIds.add(u.id);
         let vis = this.combatVisuals.get(u.id);
         if (!vis) {
-          vis = this.createBillboardVisual(true);
+          vis = this.freeCombatVisuals.pop() ?? this.createBillboardVisual(true);
+          vis.mat.color.setHex(0xf4f4f5);
           this.combatVisuals.set(u.id, vis);
         }
         vis.group.visible = true;
@@ -865,8 +926,10 @@ export class ThreeRenderer25D {
 
     for (const [id, vis] of this.combatVisuals) {
       if (!seenIds.has(id)) {
-        this.scene.remove(vis.group);
+        vis.group.visible = false;
+        if (vis.tierMesh) vis.tierMesh.visible = false;
         this.combatVisuals.delete(id);
+        this.freeCombatVisuals.push(vis);
       }
     }
 
@@ -886,7 +949,7 @@ export class ThreeRenderer25D {
     }
     if (!vis.tierMesh) {
       const m = new THREE.Mesh(
-        new THREE.PlaneGeometry(0.9, 0.42),
+        this.tierGeo,
         new THREE.MeshBasicMaterial({ transparent: true })
       );
       m.position.set(0, 2.0, 0.05);
@@ -910,7 +973,7 @@ export class ThreeRenderer25D {
     for (const p of world.projectiles) {
       if (!this.projMeshes[pIdx]) {
         const m = new THREE.Mesh(
-          new THREE.PlaneGeometry(1, 0.45),
+          this.projGeo,
           new THREE.MeshBasicMaterial({
             map: this.streakTex,
             transparent: true,
@@ -937,7 +1000,7 @@ export class ThreeRenderer25D {
         const pt = p.trail[i];
         if (!this.trailMeshes[tIdx]) {
           const tm = new THREE.Mesh(
-            new THREE.PlaneGeometry(0.9, 0.9),
+            this.trailGeo,
             new THREE.MeshBasicMaterial({
               map: this.glowTex,
               transparent: true,
@@ -969,7 +1032,7 @@ export class ThreeRenderer25D {
     for (const b of world.impactBursts) {
       if (!this.burstMeshes[bIdx]) {
         const m = new THREE.Mesh(
-          new THREE.PlaneGeometry(1, 1),
+          this.burstGeo,
           new THREE.MeshBasicMaterial({
             map: this.glowTex,
             transparent: true,
@@ -997,10 +1060,8 @@ export class ThreeRenderer25D {
     let aIdx = 0;
     for (const pool of world.acidPools) {
       if (!this.acidMeshes[aIdx]) {
-        const geo = new THREE.CircleGeometry(1, 16);
-        geo.rotateX(-Math.PI / 2);
         const m = new THREE.Mesh(
-          geo,
+          this.acidGeo,
           new THREE.MeshBasicMaterial({ color: 0x84cc16, transparent: true })
         );
         this.scene.add(m);
@@ -1024,6 +1085,45 @@ export class ThreeRenderer25D {
   }
 
   dispose(): void {
+    this.unitPlaneGeo.dispose();
+    this.auraGeo.dispose();
+    this.hpGeo.dispose();
+    this.tierGeo.dispose();
+    this.projGeo.dispose();
+    this.trailGeo.dispose();
+    this.burstGeo.dispose();
+    this.acidGeo.dispose();
+    this.slotGeo.dispose();
+    this.shadowInstanced.geometry.dispose();
+    (this.shadowInstanced.material as THREE.Material).dispose();
+
+    this.glowTex.dispose();
+    this.streakTex.dispose();
+    this.shadowTex.dispose();
+    for (const tex of this.spriteTextures.values()) tex.dispose();
+    for (const tex of this.tierTextures.values()) tex.dispose();
+    this.spriteTextures.clear();
+    this.tierTextures.clear();
+
+    const disposeVisual = (v: BillboardVisual) => {
+      v.mat.dispose();
+      (v.aura.material as THREE.Material).dispose();
+      (v.hpBg.material as THREE.Material).dispose();
+      (v.hpFill.material as THREE.Material).dispose();
+      if (v.tierMesh) (v.tierMesh.material as THREE.Material).dispose();
+    };
+    for (const v of this.combatVisuals.values()) disposeVisual(v);
+    for (const v of this.freeCombatVisuals) disposeVisual(v);
+    for (const v of this.prepVisuals) disposeVisual(v);
+    for (const v of this.defenderVisuals) disposeVisual(v);
+
+    for (const m of this.projMeshes) (m.material as THREE.Material).dispose();
+    for (const m of this.trailMeshes) (m.material as THREE.Material).dispose();
+    for (const m of this.burstMeshes) (m.material as THREE.Material).dispose();
+    for (const m of this.acidMeshes) (m.material as THREE.Material).dispose();
+    for (const m of this.slotMeshes.values()) (m.material as THREE.Material).dispose();
+
+    this.sunLight.shadow.map?.dispose();
     this.renderer.dispose();
   }
 }

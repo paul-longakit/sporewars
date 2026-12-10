@@ -1,6 +1,7 @@
 import React from 'react';
 import { soundEngine } from '../game/audio';
 import type { HudSnapshot } from '../game/types';
+import type { LayoutMode } from '../helpers/platform';
 import {
   CastleEmblemSvg,
   CoinIconSvg,
@@ -11,17 +12,26 @@ import {
 
 interface TopBarProps {
   hud: HudSnapshot;
+  layoutMode: LayoutMode;
+  isFullscreen: boolean;
+  canFullscreen: boolean;
   onToggleMute: () => void;
   onToggleSpeed: () => void;
+  onToggleFullscreen: () => void;
   onOpenPause: () => void;
 }
 
-export const TopBar: React.FC<TopBarProps> = ({
+export const TopBar: React.FC<TopBarProps> = React.memo(({
   hud,
+  layoutMode,
+  isFullscreen,
+  canFullscreen,
   onToggleMute,
   onToggleSpeed,
+  onToggleFullscreen,
   onOpenPause,
 }) => {
+  const isPhone = layoutMode === 'phone';
   const hpPct = Math.max(0, Math.min(100, (hud.fortressHp / Math.max(1, hud.fortressMaxHp)) * 100));
   const hpGradient =
     hpPct > 55
@@ -37,315 +47,261 @@ export const TopBar: React.FC<TopBarProps> = ({
 
   return (
     <div className="top-bar">
-      {/* 1A. CASTLE HP + RESOURCE PILLS CLUSTER (#hud-top-left) */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 7, minWidth: 230 }}>
-        {/* Timber Castle HP Bar with overlapping Castle Medallion */}
-        <div
-          style={{
-            position: 'relative',
-            display: 'flex',
-            alignItems: 'center',
-            paddingLeft: 20,
-          }}
-        >
+      {/* 1A. SINGLE-ROW CASTLE HP + RESOURCE ISLAND */}
+      <div className="wl-island" style={{ gap: isPhone ? 5 : 8 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+          <CastleEmblemSvg size={isPhone ? 24 : 28} />
           <div
             style={{
-              position: 'absolute',
-              left: 0,
-              zIndex: 2,
-              filter: 'drop-shadow(0 3px 6px rgba(20,14,11,0.42))',
-            }}
-          >
-            <CastleEmblemSvg size={44} />
-          </div>
-
-          <div
-            className="wl-sticker"
-            style={{
-              width: 242,
-              height: 34,
-              borderRadius: 12,
-              background: 'linear-gradient(180deg, var(--wl-timber-hi), var(--wl-timber-lo))',
-              padding: '4px 10px 4px 28px',
-              display: 'flex',
-              alignItems: 'center',
+              position: 'relative',
+              width: isPhone ? 94 : 142,
+              height: isPhone ? 18 : 22,
+              borderRadius: 999,
+              background: '#2A1D16',
+              border: '1.8px solid var(--wl-ink)',
+              overflow: 'hidden',
             }}
           >
             <div
               style={{
-                position: 'relative',
-                flex: 1,
-                height: 20,
-                borderRadius: 7,
-                background: '#2A1D16',
-                border: '1.8px solid var(--wl-ink)',
-                overflow: 'hidden',
+                width: `${hpPct}%`,
+                height: '100%',
+                background: hpGradient,
+                transition: 'width 0.14s ease',
+              }}
+            />
+            <div
+              className="wl-text-stroke"
+              style={{
+                position: 'absolute',
+                inset: 0,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontFamily: 'var(--wl-font-display)',
+                fontSize: isPhone ? 10.5 : 11.5,
+                fontWeight: 800,
               }}
             >
-              <div
-                style={{
-                  width: `${hpPct}%`,
-                  height: '100%',
-                  background: hpGradient,
-                  transition: 'width 0.14s ease',
-                  position: 'relative',
-                }}
-              >
-                <div
-                  style={{
-                    position: 'absolute',
-                    top: 2,
-                    left: 3,
-                    right: 3,
-                    height: 5,
-                    borderRadius: 999,
-                    background: 'rgba(255, 255, 255, 0.32)',
-                  }}
-                />
-              </div>
-
-              <div
-                className="wl-text-stroke"
-                style={{
-                  position: 'absolute',
-                  inset: 0,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  fontFamily: 'var(--wl-font-display)',
-                  fontSize: 12.5,
-                  fontWeight: 800,
-                }}
-              >
-                {Math.ceil(hud.fortressHp)} / {hud.fortressMaxHp}
-              </div>
+              {isPhone ? Math.ceil(hud.fortressHp) : `${Math.ceil(hud.fortressHp)}/${hud.fortressMaxHp}`}
             </div>
           </div>
         </div>
 
-        {/* Sub-row: Coins, Spirits, Army Count Pills */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap', paddingLeft: 12 }}>
-          <div className="wl-pill" title="Spore Coins (earned from defeated bugs)">
-            <CoinIconSvg size={20} />
-            <span>{hud.coins}</span>
-          </div>
-
-          <div className="wl-pill" title="Spore Spirits (100% death refund)">
-            <SpiritIconSvg size={20} />
-            <span>{hud.spirits}</span>
-          </div>
-
-          <div
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: isPhone ? 4 : 6,
+            borderLeft: '1.5px solid rgba(250, 246, 238, 0.22)',
+            paddingLeft: isPhone ? 5 : 7,
+          }}
+        >
+          <span
             className="wl-pill"
+            style={{
+              padding: isPhone ? '1px 6px 1px 4px' : '2px 8px 2px 5px',
+              fontSize: isPhone ? 11 : 12.5,
+            }}
+            title="Spore Coins"
+          >
+            <CoinIconSvg size={isPhone ? 14 : 16} />
+            <span>{hud.coins}</span>
+          </span>
+
+          <span
+            className="wl-pill"
+            style={{
+              padding: isPhone ? '1px 6px 1px 4px' : '2px 8px 2px 5px',
+              fontSize: isPhone ? 11 : 12.5,
+            }}
+            title="Spore Spirits (100% death refund)"
+          >
+            <SpiritIconSvg size={isPhone ? 14 : 16} />
+            <span>{hud.spirits}</span>
+          </span>
+
+          <span
+            className="wl-pill"
+            style={{
+              padding: isPhone ? '1px 6px 1px 4px' : '2px 8px 2px 5px',
+              fontSize: isPhone ? 11 : 12.5,
+            }}
             title={hud.phase === 'battle' ? 'Active Mushroom Soldiers' : 'Placed Units / Courtyard Slots'}
           >
-            <MushroomCapIconSvg size={20} />
+            <MushroomCapIconSvg size={isPhone ? 14 : 16} />
             <span>
               {hud.phase === 'battle'
                 ? hud.aliveMushrooms
                 : `${hud.unitCapUsed}/${hud.unitCapMax}`}
             </span>
-          </div>
+          </span>
         </div>
       </div>
 
-      {/* 1B. CENTER WAVE PROGRESS BANNER (#hud-wave-banner) */}
+      {/* 1B. COMPACT CENTER STAGE / WAVE ISLAND */}
       <div
+        className="wl-island"
         style={{
-          position: 'relative',
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          minWidth: 265,
-          maxWidth: 360,
-          flex: '0 1 330px',
+          padding: isPhone ? '3px 7px' : '4px 10px',
+          minWidth: 0,
+          flex: '0 1 auto',
+          maxWidth: isPhone ? 230 : 320,
         }}
       >
         <div
-          className="wl-sticker"
           style={{
             width: '100%',
-            borderRadius: 15,
-            background: 'linear-gradient(180deg, var(--wl-timber-hi), var(--wl-timber-lo))',
-            padding: 5,
+            background: 'linear-gradient(180deg, var(--wl-parchment-hi), var(--wl-parchment-lo))',
+            border: '1.8px solid var(--wl-ink)',
+            borderRadius: 9,
+            padding: isPhone ? '2px 7px' : '3px 10px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 3,
           }}
         >
-          <div
-            style={{
-              background: 'linear-gradient(180deg, var(--wl-parchment-hi), var(--wl-parchment-lo))',
-              border: '2px solid var(--wl-ink)',
-              borderRadius: 10,
-              padding: '5px 10px 7px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 5,
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-              <span
-                style={{
-                  fontFamily: 'var(--wl-font-display)',
-                  fontSize: 13.5,
-                  fontWeight: 800,
-                  color: 'var(--wl-ink)',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                STAGE {hud.level}/5 • {hud.levelName.toUpperCase()}
-              </span>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+            <span
+              style={{
+                fontFamily: 'var(--wl-font-display)',
+                fontSize: isPhone ? 11 : 12.5,
+                fontWeight: 800,
+                color: 'var(--wl-ink)',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {isPhone
+                ? `S${hud.level} • ${hud.phase === 'battle' ? `W${hud.subWavesSpawned}/${hud.totalSubWaves}` : hud.levelName.toUpperCase()}`
+                : `STAGE ${hud.level}/5 • ${hud.levelName.toUpperCase()}`}
+            </span>
 
-              {hud.phase === 'battle' && hud.pendingBatches > 0 ? (
+            {hud.phase === 'battle' && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                {hud.pendingBatches > 0 && (
+                  <span
+                    style={{
+                      background: 'var(--wl-ink)',
+                      color: 'var(--wl-amber-hi)',
+                      borderRadius: 999,
+                      padding: '1px 6px',
+                      fontFamily: 'var(--wl-font-mono)',
+                      fontSize: isPhone ? 9.5 : 10.5,
+                      fontWeight: 700,
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {isPhone ? `${hud.nextBatchTimer.toFixed(0)}s` : `NEXT ${hud.nextBatchTimer.toFixed(1)}s`}
+                  </span>
+                )}
                 <span
                   style={{
-                    background: 'var(--wl-ink)',
-                    color: 'var(--wl-amber-hi)',
+                    background: hud.boss ? 'var(--wl-violet)' : 'var(--wl-crimson)',
+                    border: '1.5px solid var(--wl-ink)',
+                    color: hud.boss ? 'var(--wl-amber-hi)' : 'var(--wl-sticker)',
                     borderRadius: 999,
-                    padding: '2px 8px',
-                    fontFamily: 'var(--wl-font-mono)',
-                    fontSize: 11,
-                    fontWeight: 700,
+                    padding: '1px 6px',
+                    fontFamily: 'var(--wl-font-display)',
+                    fontSize: isPhone ? 9.5 : 10.5,
+                    fontWeight: 800,
                     whiteSpace: 'nowrap',
                   }}
                 >
-                  BATCH {hud.nextBatchTimer.toFixed(1)}s
+                  {hud.boss ? 'BOSS!' : `${hud.aliveBugs} BUGS`}
                 </span>
-              ) : hud.phase === 'battle' ? (
-                <span
-                  style={{
-                    background: 'var(--wl-ink)',
-                    color: 'var(--wl-sticker)',
-                    borderRadius: 999,
-                    padding: '2px 8px',
-                    fontFamily: 'var(--wl-font-mono)',
-                    fontSize: 11,
-                    fontWeight: 700,
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  WAVE {hud.subWavesSpawned}/{hud.totalSubWaves}
-                </span>
-              ) : null}
-            </div>
-
-            {hud.phase === 'battle' ? (
-              <div
-                style={{
-                  position: 'relative',
-                  height: 11,
-                  borderRadius: 999,
-                  background: '#3B291E',
-                  border: '1.8px solid var(--wl-ink)',
-                  overflow: 'hidden',
-                }}
-              >
-                <div
-                  style={{
-                    width: `${waveProgressPct}%`,
-                    height: '100%',
-                    borderRadius: 999,
-                    background: 'linear-gradient(90deg, var(--wl-amber), var(--wl-amber-hi))',
-                    transition: 'width 0.16s ease',
-                  }}
-                />
-              </div>
-            ) : (
-              <div
-                style={{
-                  fontSize: 11.5,
-                  fontWeight: 700,
-                  color: 'var(--wl-timber-lo)',
-                  textAlign: 'center',
-                }}
-              >
-                {hud.levelSubtitle}
               </div>
             )}
           </div>
-        </div>
 
-        {hud.phase === 'battle' && (
-          <div
-            style={{
-              marginTop: -6,
-              padding: '2px 12px',
-              borderRadius: 999,
-              background: hud.boss
-                ? 'linear-gradient(180deg, var(--wl-violet-hi), var(--wl-violet-lo))'
-                : 'linear-gradient(180deg, var(--wl-crimson-hi), var(--wl-crimson-lo))',
-              border: '2px solid var(--wl-ink)',
-              color: hud.boss ? 'var(--wl-amber-hi)' : 'var(--wl-sticker)',
-              fontFamily: 'var(--wl-font-display)',
-              fontSize: 10.5,
-              fontWeight: 800,
-              letterSpacing: 0.5,
-              boxShadow: '0 2px 6px rgba(20,14,11,0.35)',
-            }}
-          >
-            {hud.boss ? 'BOSS ACTIVE!' : `${hud.aliveBugs} BUGS REMAINING`}
-          </div>
-        )}
+          {hud.phase === 'battle' && (
+            <div
+              style={{
+                height: 5,
+                borderRadius: 999,
+                background: '#3B291E',
+                border: '1px solid var(--wl-ink)',
+                overflow: 'hidden',
+              }}
+            >
+              <div
+                style={{
+                  width: `${waveProgressPct}%`,
+                  height: '100%',
+                  borderRadius: 999,
+                  background: 'linear-gradient(90deg, var(--wl-amber), var(--wl-amber-hi))',
+                  transition: 'width 0.16s ease',
+                }}
+              />
+            </div>
+          )}
+        </div>
       </div>
 
-      {/* 1C. UTILITY & SPEED CONTROLS (#hud-top-right) */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
-        <button
-          className="wl-icon-btn"
-          onClick={() => {
-            soundEngine.play('ui_confirm');
-            onOpenPause();
-          }}
-          title="Pause (Esc)"
-          aria-label="Pause"
-        >
-          <span className="wl-icon-btn-inner">
-            <UtilityIconSvg kind="pause" size={18} />
-          </span>
-        </button>
-
-        <button
-          className={`wl-icon-btn ${hud.gameSpeed === 2 ? 'is-amber' : ''}`}
-          onClick={() => {
-            onToggleSpeed();
-            soundEngine.play('ui_confirm');
-          }}
-          title="Toggle Battle Speed (1x / 2x)"
-          aria-label="Toggle Speed"
-        >
-          <span className="wl-icon-btn-inner">
-            <UtilityIconSvg kind="speed" size={18} />
-          </span>
-          <span
-            style={{
-              position: 'absolute',
-              bottom: -7,
-              left: '50%',
-              transform: 'translateX(-50%)',
-              background: 'var(--wl-ink)',
-              color: hud.gameSpeed === 2 ? 'var(--wl-amber-hi)' : 'var(--wl-sticker)',
-              borderRadius: 999,
-              padding: '0 6px',
-              fontFamily: 'var(--wl-font-display)',
-              fontSize: 10,
-              fontWeight: 800,
-              lineHeight: '15px',
+      {/* 1C. DEDUPLICATED UTILITY ISLAND */}
+      <div className="wl-island" style={{ gap: isPhone ? 5 : 6 }}>
+        {hud.phase === 'battle' && (
+          <button
+            className={`wl-icon-btn ${hud.gameSpeed === 2 ? 'is-amber' : ''}`}
+            onClick={() => {
+              onToggleSpeed();
+              soundEngine.play('ui_confirm');
             }}
+            title="Toggle Battle Speed (1x / 2x)"
+            aria-label="Toggle Speed"
           >
-            {hud.gameSpeed}X
-          </span>
-        </button>
+            <span className="wl-icon-btn-inner">
+              <UtilityIconSvg kind="speed" size={isPhone ? 14 : 16} />
+            </span>
+            <span
+              style={{
+                position: 'absolute',
+                bottom: -6,
+                left: '50%',
+                transform: 'translateX(-50%)',
+                background: 'var(--wl-ink)',
+                color: hud.gameSpeed === 2 ? 'var(--wl-amber-hi)' : 'var(--wl-sticker)',
+                borderRadius: 999,
+                padding: '0 5px',
+                fontFamily: 'var(--wl-font-display)',
+                fontSize: 9.5,
+                fontWeight: 800,
+                lineHeight: '13px',
+              }}
+            >
+              {hud.gameSpeed}X
+            </span>
+          </button>
+        )}
 
         <button
           className="wl-icon-btn"
-          onClick={() => {
-            onToggleMute();
-          }}
+          onClick={onToggleMute}
           title={hud.muted ? 'Unmute Sound' : 'Mute Sound'}
           aria-label="Toggle Sound"
         >
           <span className="wl-icon-btn-inner">
-            <UtilityIconSvg kind={hud.muted ? 'audioMuted' : 'audio'} size={18} />
+            <UtilityIconSvg kind={hud.muted ? 'audioMuted' : 'audio'} size={isPhone ? 14 : 16} />
           </span>
         </button>
+
+        {canFullscreen && (
+          <button
+            className="wl-icon-btn"
+            onClick={() => {
+              soundEngine.play('ui_confirm');
+              onToggleFullscreen();
+            }}
+            title={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+            aria-label={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+          >
+            <span className="wl-icon-btn-inner">
+              <UtilityIconSvg
+                kind={isFullscreen ? 'exitFullscreen' : 'fullscreen'}
+                size={isPhone ? 14 : 16}
+              />
+            </span>
+          </button>
+        )}
 
         <button
           className="wl-icon-btn"
@@ -353,14 +309,17 @@ export const TopBar: React.FC<TopBarProps> = ({
             soundEngine.play('ui_confirm');
             onOpenPause();
           }}
-          title="Settings & Audio"
-          aria-label="Settings"
+          title="Pause & Settings (Esc)"
+          aria-label="Pause and Settings"
         >
           <span className="wl-icon-btn-inner">
-            <UtilityIconSvg kind="settings" size={18} />
+            <UtilityIconSvg
+              kind={hud.phase === 'battle' ? 'pause' : 'settings'}
+              size={isPhone ? 14 : 16}
+            />
           </span>
         </button>
       </div>
     </div>
   );
-};
+});

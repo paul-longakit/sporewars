@@ -3,22 +3,24 @@ import { BeetleEmblemSvg } from './woodlandSvg';
 
 interface BossHealthBarProps {
   boss: { name: string; hp: number; maxHp: number } | null;
+  layoutMode?: 'phone' | 'compact' | 'desktop';
 }
 
-export const BossHealthBar: React.FC<BossHealthBarProps> = ({ boss }) => {
+export const BossHealthBar: React.FC<BossHealthBarProps> = ({ boss, layoutMode = 'desktop' }) => {
   if (!boss) return null;
   const pct = Math.max(0, Math.min(100, (boss.hp / Math.max(1, boss.maxHp)) * 100));
+  const isPhone = layoutMode === 'phone';
 
   return (
     <div
       style={{
         position: 'absolute',
-        top: 108,
+        top: isPhone ? 46 : 62,
         left: '50%',
         transform: 'translateX(-50%)',
         zIndex: 19,
         pointerEvents: 'none',
-        width: 'min(420px, 88vw)',
+        width: isPhone ? 'min(320px, 68vw)' : 'min(400px, 84vw)',
       }}
     >
       <div

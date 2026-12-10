@@ -3,6 +3,7 @@ export type EnemyKind = 'swarmer' | 'tank' | 'acid' | 'spiky_boss';
 export type GamePhase = 'prep' | 'battle' | 'victory' | 'defeat';
 export type SelectionMode = 'single' | 'row' | 'col' | 'batch';
 export type PrepTool = UnitKind | 'sell';
+export type GraphicsQuality = 'auto' | 'high' | 'low';
 
 export interface PlacedUnit {
   id: string;
@@ -36,6 +37,8 @@ export interface GameSettings {
   gameSpeed: 1 | 2;
   autoFocus: boolean;
   showFloatingNumbers: boolean;
+  graphicsQuality: GraphicsQuality;
+  autoFullscreen: boolean;
 }
 
 export interface SporewarsSave {
@@ -91,4 +94,6 @@ export interface HudSnapshot {
   muted: boolean;
   sfxVolume: number;
   showFloatingNumbers: boolean;
+  graphicsQuality: GraphicsQuality;
+  autoFullscreen: boolean;
 }

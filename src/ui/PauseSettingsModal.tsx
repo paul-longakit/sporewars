@@ -1,18 +1,21 @@
 import React from 'react';
 import { soundEngine } from '../game/audio';
-import type { GamePhase, GameSettings } from '../game/types';
+import type { GamePhase, GameSettings, GraphicsQuality } from '../game/types';
 import { UtilityIconSvg } from './woodlandSvg';
 
 interface PauseSettingsModalProps {
   context: 'menu' | 'playing';
   phase: GamePhase;
   settings: GameSettings;
+  canFullscreen?: boolean;
   onClose: () => void;
   onChangeVolume: (vol: number) => void;
   onToggleMuted: () => void;
   onToggleAutoFocus: () => void;
   onToggleFloatingNumbers: () => void;
   onToggleSpeed: () => void;
+  onChangeQuality?: (quality: GraphicsQuality) => void;
+  onToggleAutoFullscreen?: () => void;
   onOpenDev: () => void;
   onAbandonWave?: () => void;
   onQuitToMenu?: () => void;
@@ -22,12 +25,15 @@ export const PauseSettingsModal: React.FC<PauseSettingsModalProps> = ({
   context,
   phase,
   settings,
+  canFullscreen = false,
   onClose,
   onChangeVolume,
   onToggleMuted,
   onToggleAutoFocus,
   onToggleFloatingNumbers,
   onToggleSpeed,
+  onChangeQuality,
+  onToggleAutoFullscreen,
   onOpenDev,
   onAbandonWave,
   onQuitToMenu,
@@ -89,7 +95,7 @@ export const PauseSettingsModal: React.FC<PauseSettingsModalProps> = ({
           <UtilityIconSvg kind="close" size={18} />
         </button>
 
-        <div className="wl-modal-body" style={{ padding: '26px 22px 18px', gap: 14 }}>
+        <div className="wl-modal-body wl-scroll" style={{ padding: '22px 18px 16px', gap: 11, overflowY: 'auto' }}>
           {/* SFX Volume Slider (#prop-slider-sfx) */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -137,6 +143,39 @@ export const PauseSettingsModal: React.FC<PauseSettingsModalProps> = ({
               soundEngine.play('ui_confirm');
             }}
           />
+          {canFullscreen && onToggleAutoFullscreen && (
+            <SettingToggleRow
+              label="AUTO FULLSCREEN"
+              on={settings.autoFullscreen}
+              onToggle={() => {
+                onToggleAutoFullscreen();
+                soundEngine.play('ui_confirm');
+              }}
+            />
+          )}
+
+          {onChangeQuality && (
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+              <span style={{ fontFamily: 'var(--wl-font-display)', fontSize: 13.5, fontWeight: 800 }}>
+                GRAPHICS QUALITY
+              </span>
+              <div style={{ display: 'flex', gap: 5 }}>
+                {(['auto', 'high', 'low'] as const).map((q) => (
+                  <button
+                    key={q}
+                    className={`wl-btn ${settings.graphicsQuality === q ? 'wl-btn-amber' : 'wl-btn-parchment'}`}
+                    style={{ minHeight: 30, padding: '3px 10px', fontSize: 11.5, textTransform: 'uppercase' }}
+                    onClick={() => {
+                      onChangeQuality(q);
+                      soundEngine.play('ui_confirm');
+                    }}
+                  >
+                    {q}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Battle Speed & Dev Tools Row */}
           <div

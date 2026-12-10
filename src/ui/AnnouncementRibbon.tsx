@@ -7,17 +7,19 @@ export interface RibbonAnnouncement {
   tone: RibbonTone;
 }
 
-export const AnnouncementRibbon: React.FC<{ announcement: RibbonAnnouncement | null }> = ({
-  announcement,
-}) => {
+export const AnnouncementRibbon: React.FC<{
+  announcement: RibbonAnnouncement | null;
+  layoutMode?: 'phone' | 'compact' | 'desktop';
+}> = ({ announcement, layoutMode = 'desktop' }) => {
   if (!announcement) return null;
+  const isPhone = layoutMode === 'phone';
 
   return (
     <div
       key={announcement.id}
       style={{
         position: 'absolute',
-        top: 158,
+        top: isPhone ? 52 : 76,
         left: '50%',
         transform: 'translateX(-50%)',
         zIndex: 25,
@@ -29,8 +31,8 @@ export const AnnouncementRibbon: React.FC<{ announcement: RibbonAnnouncement | n
         <RibbonHeaderSvg
           title={announcement.title}
           tone={announcement.tone}
-          width={390}
-          height={54}
+          width={isPhone ? 290 : 370}
+          height={isPhone ? 42 : 50}
         />
       </div>
     </div>

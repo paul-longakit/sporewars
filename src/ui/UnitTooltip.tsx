@@ -5,6 +5,7 @@ import type { UnitKind } from '../game/types';
 interface UnitTooltipProps {
   kind: UnitKind;
   align?: 'left' | 'center';
+  mode?: 'hover' | 'popover';
 }
 
 const ROLE_BADGE: Record<UnitKind, { label: string; color: string }> = {
@@ -13,7 +14,11 @@ const ROLE_BADGE: Record<UnitKind, { label: string; color: string }> = {
   knight: { label: 'ARMOR PIERCE', color: '#7E4EA8' },
 };
 
-export const UnitTooltip: React.FC<UnitTooltipProps> = ({ kind, align = 'center' }) => {
+export const UnitTooltip: React.FC<UnitTooltipProps> = ({
+  kind,
+  align = 'center',
+  mode = 'hover',
+}) => {
   const stat = UNIT_STATS[kind];
   const badge = ROLE_BADGE[kind];
 
@@ -22,18 +27,20 @@ export const UnitTooltip: React.FC<UnitTooltipProps> = ({ kind, align = 'center'
   const rngPct = Math.min(100, (stat.range / 230) * 100);
   const spdPct = Math.min(100, (stat.speed / 85) * 100);
 
+  const isPopover = mode === 'popover';
+
   return (
     <div
       className="wl-sticker"
       style={{
-        position: 'absolute',
-        bottom: 'calc(100% + 14px)',
-        left: align === 'left' ? 0 : '50%',
-        transform: align === 'left' ? 'none' : 'translateX(-50%)',
-        width: 236,
-        borderRadius: 15,
+        position: isPopover ? 'fixed' : 'absolute',
+        bottom: isPopover ? 'max(72px, calc(var(--sa-bottom) + 64px))' : 'calc(100% + 12px)',
+        left: isPopover ? '50%' : align === 'left' ? 0 : '50%',
+        transform: isPopover || align !== 'left' ? 'translateX(-50%)' : 'none',
+        width: 230,
+        borderRadius: 14,
         background: 'linear-gradient(180deg, var(--wl-timber-dark-hi), var(--wl-timber-dark-lo))',
-        padding: '11px 13px',
+        padding: '10px 12px',
         zIndex: 35,
         pointerEvents: 'none',
         textAlign: 'left',

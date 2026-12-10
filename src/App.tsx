@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { loadSpriteAtlas, type SpriteAtlas } from './art/svgSprites';
 import { soundEngine } from './game/audio';
 import { CameraController } from './game/camera';
@@ -19,11 +19,15 @@ import { getLevelDef } from './game/levels';
 import { countMergeablePairs, mergeSlotsInBatch } from './game/merge';
 import { ThreeRenderer25D } from './game/renderer3d';
 import type {
+  BatchGrid,
   HudSnapshot,
   PrepTool,
   SelectionMode,
   SporewarsSave,
 } from './game/types';
+import { attachCanvasGestures } from './helpers/canvasGestures';
+import { useAutoFullscreen } from './helpers/fullscreen';
+import { hapticTick, usePlatformLayout } from './helpers/platform';
 import { defaultSave, resetSaveProgress, saveSystem } from './saveConfig';
 import { attachGameLifecycles, initRundotHost } from './sdk/rundot';
 import { AnnouncementRibbon, type RibbonAnnouncement } from './ui/AnnouncementRibbon';
@@ -35,10 +39,78 @@ import { DevDrawer } from './ui/DevDrawer';
 import { MainMenu } from './ui/MainMenu';
 import { PauseSettingsModal } from './ui/PauseSettingsModal';
 import { ResultOverlay } from './ui/ResultOverlay';
+import { RotateOverlay } from './ui/RotateOverlay';
 import { StageSelectModal } from './ui/StageSelectModal';
 import { TopBar } from './ui/TopBar';
 import { UpgradesModal } from './ui/UpgradesModal';
 import { WoodlandSvgDefs } from './ui/woodlandSvg';
+
+export function computeMergeableSlots(batches: BatchGrid[]): Set<string> {
+  const result = new Set<string>();
+  for (let bIdx = 0; bIdx < batches.length; bIdx++) {
+    const b = batches[bIdx];
+    const entries = Object.entries(b.slots);
+    for (let i = 0; i < entries.length; i++) {
+      const [k, u] = entries[i];
+      for (let j = i + 1; j < entries.length; j++) {
+        const [ok, ou] = entries[j];
+        if (ou.kind === u.kind && ou.major === u.major && ou.stars === u.stars) {
+          result.add(`${bIdx}:${k}`);
+          result.add(`${bIdx}:${ok}`);
+        }
+      }
+    }
+  }
+  return result;
+}
+
+export function isHudSnapshotEqual(a: HudSnapshot, b: HudSnapshot): boolean {
+  if (
+    a.phase !== b.phase ||
+    a.level !== b.level ||
+    a.highestLevelCleared !== b.highestLevelCleared ||
+    Math.ceil(a.fortressHp) !== Math.ceil(b.fortressHp) ||
+    a.fortressMaxHp !== b.fortressMaxHp ||
+    a.spirits !== b.spirits ||
+    a.coins !== b.coins ||
+    a.pendingBatches !== b.pendingBatches ||
+    a.subWavesSpawned !== b.subWavesSpawned ||
+    a.totalSubWaves !== b.totalSubWaves ||
+    a.unitCapUsed !== b.unitCapUsed ||
+    a.unitCapMax !== b.unitCapMax ||
+    a.aliveMushrooms !== b.aliveMushrooms ||
+    a.aliveBugs !== b.aliveBugs ||
+    a.bugsKilledThisRun !== b.bugsKilledThisRun ||
+    a.autoFocus !== b.autoFocus ||
+    a.gameSpeed !== b.gameSpeed ||
+    a.muted !== b.muted ||
+    a.sfxVolume !== b.sfxVolume ||
+    a.showFloatingNumbers !== b.showFloatingNumbers ||
+    a.graphicsQuality !== b.graphicsQuality ||
+    a.autoFullscreen !== b.autoFullscreen ||
+    Math.round(a.nextBatchTimer * 10) !== Math.round(b.nextBatchTimer * 10) ||
+    Math.round(a.nextSubWaveTimer * 10) !== Math.round(b.nextSubWaveTimer * 10) ||
+    Math.round(a.viewportNorm.start * 250) !== Math.round(b.viewportNorm.start * 250) ||
+    Math.round(a.viewportNorm.width * 250) !== Math.round(b.viewportNorm.width * 250) ||
+    (a.boss?.hp ?? -1) !== (b.boss?.hp ?? -1) ||
+    a.radarDots.length !== b.radarDots.length
+  ) {
+    return false;
+  }
+
+  for (let i = 0; i < a.radarDots.length; i++) {
+    const da = a.radarDots[i];
+    const db = b.radarDots[i];
+    if (
+      da.team !== db.team ||
+      da.large !== db.large ||
+      Math.round(da.xNorm * 120) !== Math.round(db.xNorm * 120)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
 
 function buildHudSnapshot(
   world: BattleWorld,
@@ -93,6 +165,8 @@ function buildHudSnapshot(
     muted: save.settings.muted,
     sfxVolume: save.settings.sfxVolume,
     showFloatingNumbers: save.settings.showFloatingNumbers,
+    graphicsQuality: save.settings.graphicsQuality,
+    autoFullscreen: save.settings.autoFullscreen,
   };
 }
 
@@ -138,6 +212,8 @@ function countAffordableUpgrades(save: SporewarsSave, selectedBatchIdx: number):
 }
 
 export const App: React.FC = () => {
+  const layout = usePlatformLayout();
+
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const saveRef = useRef<SporewarsSave>(defaultSave());
   const worldRef = useRef<BattleWorld>(new BattleWorld((sfx) => soundEngine.play(sfx)));
@@ -151,27 +227,51 @@ export const App: React.FC = () => {
   const hadBossRef = useRef(false);
   const ribbonTimerRef = useRef<number | null>(null);
 
+  const mergeableSlotsRef = useRef<Set<string>>(new Set());
+  const mergeVersionRef = useRef(0);
+  const highlightedSlotsRef = useRef<Set<string>>(new Set());
+
   const [ready, setReady] = useState(false);
   const [runMode, setRunMode] = useState<'host' | 'mock'>('mock');
   const [screen, setScreen] = useState<'menu' | 'playing'>('menu');
+  const screenRef = useRef(screen);
+  screenRef.current = screen;
+
   const [stageSelectOpen, setStageSelectOpen] = useState(false);
   const [pauseSettingsOpen, setPauseSettingsOpen] = useState(false);
   const [confirmAction, setConfirmAction] = useState<'abandon' | 'quit' | null>(null);
   const [announcement, setAnnouncement] = useState<RibbonAnnouncement | null>(null);
 
   const [activeTool, setActiveTool] = useState<PrepTool>('swordsman');
+  const activeToolRef = useRef(activeTool);
+  activeToolRef.current = activeTool;
+
   const [selectionMode, setSelectionMode] = useState<SelectionMode>('single');
+  const selectionModeRef = useRef(selectionMode);
+  selectionModeRef.current = selectionMode;
+
   const [selectedBatchIdx, setSelectedBatchIdx] = useState(0);
+  const selectedBatchIdxRef = useRef(selectedBatchIdx);
+  selectedBatchIdxRef.current = selectedBatchIdx;
+
   const [upgradesOpen, setUpgradesOpen] = useState(false);
   const [devOpen, setDevOpen] = useState(false);
   const [hud, setHud] = useState<HudSnapshot>(() =>
     buildHudSnapshot(worldRef.current, saveRef.current, cameraRef.current, 1280, 720)
   );
+  const lastHudRef = useRef<HudSnapshot>(hud);
   const [, setVersionTick] = useState(0);
 
-  uiPausedRef.current = screen === 'menu' || pauseSettingsOpen || confirmAction !== null;
+  const isPortraitBlocked = layout.isPhone && layout.isPortrait;
+  uiPausedRef.current =
+    screen === 'menu' || pauseSettingsOpen || confirmAction !== null || isPortraitBlocked;
 
-  const showRibbon = (title: string, tone: RibbonAnnouncement['tone']) => {
+  const { isFullscreen, canFullscreen, toggleFullscreen, enterFullscreen } = useAutoFullscreen({
+    enabled: saveRef.current.settings.autoFullscreen,
+    isTouch: layout.isTouch,
+  });
+
+  const showRibbon = useCallback((title: string, tone: RibbonAnnouncement['tone']) => {
     if (ribbonTimerRef.current !== null) {
       window.clearTimeout(ribbonTimerRef.current);
     }
@@ -180,15 +280,19 @@ export const App: React.FC = () => {
       setAnnouncement(null);
       ribbonTimerRef.current = null;
     }, 2400);
-  };
+  }, []);
 
-  const syncHud = () => {
+  const syncHud = useCallback(() => {
     const canvas = canvasRef.current;
     const vw = canvas?.clientWidth || window.innerWidth;
     const vh = canvas?.clientHeight || window.innerHeight;
-    setHud(buildHudSnapshot(worldRef.current, saveRef.current, cameraRef.current, vw, vh));
+    mergeableSlotsRef.current = computeMergeableSlots(saveRef.current.batches);
+    mergeVersionRef.current += 1;
+    const next = buildHudSnapshot(worldRef.current, saveRef.current, cameraRef.current, vw, vh);
+    lastHudRef.current = next;
+    setHud(next);
     setVersionTick((v) => v + 1);
-  };
+  }, []);
 
   useEffect(() => {
     let mounted = true;
@@ -231,8 +335,15 @@ export const App: React.FC = () => {
       if (ribbonTimerRef.current !== null) {
         window.clearTimeout(ribbonTimerRef.current);
       }
+      renderer3dRef.current?.dispose();
+      renderer3dRef.current = null;
     };
-  }, []);
+  }, [syncHud]);
+
+  // Apply adaptive graphics quality whenever setting or platform changes
+  useEffect(() => {
+    renderer3dRef.current?.setQuality(saveRef.current.settings.graphicsQuality, layout.isPhone);
+  }, [ready, layout.isPhone, hud.graphicsQuality]);
 
   // Main 60 FPS game loop (Three.js Semi-2.5D)
   useEffect(() => {
@@ -241,11 +352,13 @@ export const App: React.FC = () => {
     if (!canvas) return;
     if (!renderer3dRef.current) {
       renderer3dRef.current = new ThreeRenderer25D(canvas, atlasRef.current);
+      renderer3dRef.current.setQuality(saveRef.current.settings.graphicsQuality, layout.isPhone);
     }
 
     let rafId = 0;
     let lastTime = performance.now();
     let hudAccum = 0;
+    let lastHudCamX = cameraRef.current.x;
 
     const frame = (now: number) => {
       rafId = requestAnimationFrame(frame);
@@ -294,33 +407,215 @@ export const App: React.FC = () => {
 
       saveSystem.tick(rawDt);
 
-      const mergeableSlots = new Set<string>();
-      for (let bIdx = 0; bIdx < save.batches.length; bIdx++) {
-        const b = save.batches[bIdx];
-        for (const [k, u] of Object.entries(b.slots)) {
-          const hasPair = Object.entries(b.slots).some(
-            ([ok, ou]) => ok !== k && ou.kind === u.kind && ou.major === u.major && ou.stars === u.stars
-          );
-          if (hasPair) mergeableSlots.add(`${bIdx}:${k}`);
-        }
-      }
       renderer3dRef.current?.render(cw, ch, world, camera, {
         save,
-        selectedBatchIdx,
-        highlightedSlots: new Set(),
-        mergeableSlots,
+        selectedBatchIdx: selectedBatchIdxRef.current,
+        highlightedSlots: highlightedSlotsRef.current,
+        mergeableSlots: mergeableSlotsRef.current,
+        mergeVersion: mergeVersionRef.current,
       });
 
-      hudAccum += rawDt;
-      if (hudAccum >= 0.08) {
-        hudAccum = 0;
-        setHud(buildHudSnapshot(world, save, camera, cw, ch));
+      if (screenRef.current === 'menu' || uiPausedRef.current) return;
+
+      if (world.phase === 'prep') {
+        if (Math.abs(camera.x - lastHudCamX) > 0.5) {
+          lastHudCamX = camera.x;
+          const next = buildHudSnapshot(world, save, camera, cw, ch);
+          if (!isHudSnapshotEqual(lastHudRef.current, next)) {
+            lastHudRef.current = next;
+            setHud(next);
+          }
+        }
+      } else {
+        hudAccum += rawDt;
+        if (hudAccum >= 0.1) {
+          hudAccum = 0;
+          lastHudCamX = camera.x;
+          const next = buildHudSnapshot(world, save, camera, cw, ch);
+          if (!isHudSnapshotEqual(lastHudRef.current, next)) {
+            lastHudRef.current = next;
+            setHud(next);
+          }
+        }
       }
     };
 
     rafId = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(rafId);
-  }, [ready, selectedBatchIdx]);
+  }, [ready, layout.isPhone, showRibbon, syncHud]);
+
+  const spendBudget = useCallback((cost: number): boolean => {
+    const save = saveRef.current;
+    if (save.spirits + save.coins < cost) return false;
+    const fromSpirits = Math.min(save.spirits, cost);
+    save.spirits -= fromSpirits;
+    save.coins -= cost - fromSpirits;
+    return true;
+  }, []);
+
+  const findSlotAtClient = useCallback(
+    (clientX: number, clientY: number): { bIdx: number; r: number; c: number } | null => {
+      const worldPt = renderer3dRef.current?.screenToWorld(clientX, clientY);
+      if (!worldPt) return null;
+      const save = saveRef.current;
+      for (let bIdx = 0; bIdx < save.batches.length; bIdx++) {
+        const batch = save.batches[bIdx];
+        for (let r = 0; r < batch.rows; r++) {
+          for (let c = 0; c < batch.cols; c++) {
+            const pos = getSlotWorldPos(bIdx, r, c, batch);
+            if (Math.abs(worldPt.x - pos.x) <= 19 && Math.abs(worldPt.y - pos.y) <= 19) {
+              return { bIdx, r, c };
+            }
+          }
+        }
+      }
+      return null;
+    },
+    []
+  );
+
+  const actOnSlot = useCallback(
+    (clientX: number, clientY: number, forceSell: boolean) => {
+      if (screenRef.current !== 'playing' || uiPausedRef.current || worldRef.current.phase !== 'prep') {
+        return;
+      }
+      const hit = findSlotAtClient(clientX, clientY);
+      if (!hit) return;
+
+      const save = saveRef.current;
+      const batch = save.batches[hit.bIdx];
+      setSelectedBatchIdx(hit.bIdx);
+
+      const mode = selectionModeRef.current;
+      const tool = activeToolRef.current;
+      const targetKeys: Array<[number, number]> = [];
+      if (mode === 'single') targetKeys.push([hit.r, hit.c]);
+      else if (mode === 'row') {
+        for (let cc = 0; cc < batch.cols; cc++) targetKeys.push([hit.r, cc]);
+      } else if (mode === 'col') {
+        for (let rr = 0; rr < batch.rows; rr++) targetKeys.push([rr, hit.c]);
+      } else {
+        for (let rr = 0; rr < batch.rows; rr++) {
+          for (let cc = 0; cc < batch.cols; cc++) targetKeys.push([rr, cc]);
+        }
+      }
+
+      let changed = false;
+      if (forceSell || tool === 'sell') {
+        for (const [tr, tc] of targetKeys) {
+          const key = `${tr},${tc}`;
+          const existing = batch.slots[key];
+          if (existing) {
+            save.spirits += existing.deploymentCost;
+            delete batch.slots[key];
+            changed = true;
+          }
+        }
+        if (changed) {
+          soundEngine.play('spirit');
+          hapticTick(forceSell ? [14, 24, 14] : 10);
+        }
+      } else {
+        const stat = UNIT_STATS[tool];
+        for (const [tr, tc] of targetKeys) {
+          const key = `${tr},${tc}`;
+          if (batch.slots[key]) continue;
+          if (!spendBudget(stat.cost)) break;
+          batch.slots[key] = {
+            id: `${tool}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            kind: tool,
+            major: 1,
+            stars: 0,
+            deploymentCost: stat.cost,
+          };
+          changed = true;
+        }
+        if (changed) {
+          soundEngine.play('place');
+          hapticTick(10);
+        } else {
+          soundEngine.play('ui_error');
+        }
+      }
+
+      if (changed) {
+        saveSystem.save();
+        syncHud();
+      }
+    },
+    [findSlotAtClient, spendBudget, syncHud]
+  );
+
+  // Unified Pointer / Touch Gesture Controller
+  useEffect(() => {
+    if (!ready) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    return attachCanvasGestures(canvas, {
+      isInteractive: () => screenRef.current === 'playing' && !uiPausedRef.current,
+      onTap: (cx, cy, isSecondary) => {
+        actOnSlot(cx, cy, isSecondary);
+      },
+      onLongPress: (cx, cy) => {
+        actOnSlot(cx, cy, true);
+      },
+      onPanStart: () => {
+        highlightedSlotsRef.current.clear();
+        if (worldRef.current.phase === 'battle' && saveRef.current.settings.autoFocus) {
+          saveRef.current.settings.autoFocus = false;
+          syncHud();
+        }
+      },
+      onPanDelta: (dxScreen) => {
+        const cw = canvas.clientWidth || window.innerWidth;
+        const ch = canvas.clientHeight || window.innerHeight;
+        cameraRef.current.panScreenDelta(dxScreen, cw, ch, saveRef.current.batches.length);
+      },
+      onPanRelease: (vxScreen) => {
+        const ch = canvas.clientHeight || window.innerHeight;
+        cameraRef.current.setPanVelocity(vxScreen, ch);
+      },
+      onPinchZoom: (ratio, midX, midDx) => {
+        const cw = canvas.clientWidth || window.innerWidth;
+        const ch = canvas.clientHeight || window.innerHeight;
+        if (worldRef.current.phase === 'battle' && saveRef.current.settings.autoFocus) {
+          saveRef.current.settings.autoFocus = false;
+          syncHud();
+        }
+        cameraRef.current.pinchZoom(ratio, midX, cw, ch, saveRef.current.batches.length);
+        if (Math.abs(midDx) > 0.2) {
+          cameraRef.current.panScreenDelta(midDx, cw, ch, saveRef.current.batches.length);
+        }
+      },
+      onHoverMove: (cx, cy) => {
+        if (worldRef.current.phase !== 'prep') {
+          if (highlightedSlotsRef.current.size > 0) highlightedSlotsRef.current.clear();
+          return;
+        }
+        const hit = findSlotAtClient(cx, cy);
+        const next = new Set<string>();
+        if (hit) {
+          const batch = saveRef.current.batches[hit.bIdx];
+          const mode = selectionModeRef.current;
+          if (mode === 'single') next.add(`${hit.bIdx}:${hit.r},${hit.c}`);
+          else if (mode === 'row') {
+            for (let cc = 0; cc < batch.cols; cc++) next.add(`${hit.bIdx}:${hit.r},${cc}`);
+          } else if (mode === 'col') {
+            for (let rr = 0; rr < batch.rows; rr++) next.add(`${hit.bIdx}:${rr},${hit.c}`);
+          } else {
+            for (let rr = 0; rr < batch.rows; rr++) {
+              for (let cc = 0; cc < batch.cols; cc++) next.add(`${hit.bIdx}:${rr},${cc}`);
+            }
+          }
+        }
+        highlightedSlotsRef.current = next;
+      },
+      onHoverLeave: () => {
+        highlightedSlotsRef.current.clear();
+      },
+    });
+  }, [ready, actOnSlot, findSlotAtClient, syncHud]);
 
   // Keyboard panning & HUD shortcuts
   useEffect(() => {
@@ -373,83 +668,7 @@ export const App: React.FC = () => {
     };
   }, [screen, stageSelectOpen, upgradesOpen, pauseSettingsOpen, confirmAction, devOpen]);
 
-  const spendBudget = (cost: number): boolean => {
-    const save = saveRef.current;
-    if (save.spirits + save.coins < cost) return false;
-    const fromSpirits = Math.min(save.spirits, cost);
-    save.spirits -= fromSpirits;
-    save.coins -= cost - fromSpirits;
-    return true;
-  };
-
-  const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>, isRightClick = false) => {
-    if (screen !== 'playing' || uiPausedRef.current || worldRef.current.phase !== 'prep') return;
-    const worldPt = renderer3dRef.current?.screenToWorld(e.clientX, e.clientY);
-    if (!worldPt) return;
-
-    const save = saveRef.current;
-    for (let bIdx = 0; bIdx < save.batches.length; bIdx++) {
-      const batch = save.batches[bIdx];
-      for (let r = 0; r < batch.rows; r++) {
-        for (let c = 0; c < batch.cols; c++) {
-          const pos = getSlotWorldPos(bIdx, r, c, batch);
-          if (Math.abs(worldPt.x - pos.x) <= 19 && Math.abs(worldPt.y - pos.y) <= 19) {
-            setSelectedBatchIdx(bIdx);
-            const targetKeys: Array<[number, number]> = [];
-            if (selectionMode === 'single') targetKeys.push([r, c]);
-            else if (selectionMode === 'row') {
-              for (let cc = 0; cc < batch.cols; cc++) targetKeys.push([r, cc]);
-            } else if (selectionMode === 'col') {
-              for (let rr = 0; rr < batch.rows; rr++) targetKeys.push([rr, c]);
-            } else {
-              for (let rr = 0; rr < batch.rows; rr++) {
-                for (let cc = 0; cc < batch.cols; cc++) targetKeys.push([rr, cc]);
-              }
-            }
-
-            let changed = false;
-            if (isRightClick || activeTool === 'sell') {
-              for (const [tr, tc] of targetKeys) {
-                const key = `${tr},${tc}`;
-                const existing = batch.slots[key];
-                if (existing) {
-                  save.spirits += existing.deploymentCost;
-                  delete batch.slots[key];
-                  changed = true;
-                }
-              }
-              if (changed) soundEngine.play('spirit');
-            } else {
-              const stat = UNIT_STATS[activeTool];
-              for (const [tr, tc] of targetKeys) {
-                const key = `${tr},${tc}`;
-                if (batch.slots[key]) continue;
-                if (!spendBudget(stat.cost)) break;
-                batch.slots[key] = {
-                  id: `${activeTool}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-                  kind: activeTool,
-                  major: 1,
-                  stars: 0,
-                  deploymentCost: stat.cost,
-                };
-                changed = true;
-              }
-              if (changed) soundEngine.play('place');
-              else soundEngine.play('ui_error');
-            }
-
-            if (changed) {
-              saveSystem.save();
-              syncHud();
-            }
-            return;
-          }
-        }
-      }
-    }
-  };
-
-  const handleMerge = () => {
+  const handleMerge = useCallback(() => {
     const save = saveRef.current;
     let totalMerged = 0;
     for (const batch of save.batches) {
@@ -457,42 +676,47 @@ export const App: React.FC = () => {
     }
     if (totalMerged > 0) {
       soundEngine.play('merge');
+      hapticTick([12, 18, 12]);
       saveSystem.save();
       syncHud();
     }
-  };
+  }, [syncHud]);
 
-  const handleStartWave = () => {
+  const handleStartWave = useCallback(() => {
     const save = saveRef.current;
     const levelDef = getLevelDef(save.level);
     hadBossRef.current = false;
+    highlightedSlotsRef.current.clear();
     worldRef.current.startLevel(save, levelDef);
     cameraRef.current.focusBattleStart();
     showRibbon(`STAGE ${levelDef.level}: ${levelDef.name.toUpperCase()}`, 'emerald');
     syncHud();
-  };
+  }, [showRibbon, syncHud]);
 
-  const handleReturnToPrep = () => {
+  const handleReturnToPrep = useCallback(() => {
     hadBossRef.current = false;
     worldRef.current.abortToPrep();
     cameraRef.current.focusPrepCourtyard(saveRef.current.batches.length);
     saveSystem.save();
     syncHud();
-  };
+  }, [syncHud]);
 
-  const handleReplayStage = () => {
+  const handleReplayStage = useCallback(() => {
     const save = saveRef.current;
-    if (hud.phase === 'victory' && save.level > 1 && save.highestLevelCleared >= save.level - 1) {
-      // If handleVictory already incremented save.level, step back to replay the stage just cleared
+    if (
+      worldRef.current.phase === 'victory' &&
+      save.level > 1 &&
+      save.highestLevelCleared >= save.level - 1
+    ) {
       const clearedLevel = Math.min(5, save.level - 1);
       if (save.highestLevelCleared >= clearedLevel) {
         save.level = clearedLevel;
       }
     }
     handleReturnToPrep();
-  };
+  }, [handleReturnToPrep]);
 
-  const handleQuitToMenu = () => {
+  const handleQuitToMenu = useCallback(() => {
     hadBossRef.current = false;
     setConfirmAction(null);
     setPauseSettingsOpen(false);
@@ -502,7 +726,54 @@ export const App: React.FC = () => {
     setScreen('menu');
     saveSystem.save();
     syncHud();
-  };
+  }, [syncHud]);
+
+  const handleToggleMute = useCallback(() => {
+    const save = saveRef.current;
+    save.settings.muted = !save.settings.muted;
+    soundEngine.muted = save.settings.muted;
+    if (!save.settings.muted) soundEngine.play('ui_confirm');
+    saveSystem.save();
+    syncHud();
+  }, [syncHud]);
+
+  const handleToggleSpeed = useCallback(() => {
+    const save = saveRef.current;
+    save.settings.gameSpeed = save.settings.gameSpeed === 1 ? 2 : 1;
+    saveSystem.save();
+    syncHud();
+  }, [syncHud]);
+
+  const handleOpenPause = useCallback(() => setPauseSettingsOpen(true), []);
+  const handleOpenUpgrades = useCallback(() => setUpgradesOpen(true), []);
+
+  const handleFocusBatch = useCallback(
+    (idx: number) => {
+      setSelectedBatchIdx(idx);
+      const cw = canvasRef.current?.clientWidth || window.innerWidth;
+      const ch = canvasRef.current?.clientHeight || window.innerHeight;
+      cameraRef.current.focusBatch(idx, saveRef.current.batches.length, cw, ch);
+      syncHud();
+    },
+    [syncHud]
+  );
+
+  const handleRadarSeek = useCallback(
+    (normX: number) => {
+      saveRef.current.settings.autoFocus = false;
+      const cw = canvasRef.current?.clientWidth || window.innerWidth;
+      const ch = canvasRef.current?.clientHeight || window.innerHeight;
+      cameraRef.current.setViewportCenterFromRadar(normX, cw, ch, saveRef.current.batches.length);
+      syncHud();
+    },
+    [syncHud]
+  );
+
+  const handleToggleAutoFocus = useCallback(() => {
+    saveRef.current.settings.autoFocus = !saveRef.current.settings.autoFocus;
+    saveSystem.save();
+    syncHud();
+  }, [syncHud]);
 
   const save = saveRef.current;
   const totalPlacedUnits = save.batches.reduce((s, b) => s + Object.keys(b.slots).length, 0);
@@ -510,17 +781,12 @@ export const App: React.FC = () => {
   const affordableUpgradesCount = countAffordableUpgrades(save, selectedBatchIdx);
 
   return (
-    <div className="game-shell">
+    <div className="game-shell" data-layout={layout.layoutMode}>
       <WoodlandSvgDefs />
 
       <canvas
         ref={canvasRef}
         className="game-canvas"
-        onClick={(e) => handleCanvasClick(e, false)}
-        onContextMenu={(e) => {
-          e.preventDefault();
-          handleCanvasClick(e, true);
-        }}
         onWheel={(e) => {
           if (screen !== 'playing' || uiPausedRef.current) return;
           const cw = canvasRef.current?.clientWidth || window.innerWidth;
@@ -529,13 +795,13 @@ export const App: React.FC = () => {
           cameraRef.current.panWorldDelta(delta * 1.4, cw, ch, saveRef.current.batches.length);
         }}
         onMouseMove={(e) => {
-          if (screen !== 'playing' || uiPausedRef.current) {
+          if (layout.isTouch || screen !== 'playing' || uiPausedRef.current) {
             edgePanRef.current = 0;
             return;
           }
           const w = window.innerWidth;
-          if (e.clientX < 44) edgePanRef.current = -1;
-          else if (e.clientX > w - 44) edgePanRef.current = 1;
+          if (e.clientX < 40) edgePanRef.current = -1;
+          else if (e.clientX > w - 40) edgePanRef.current = 1;
           else edgePanRef.current = 0;
         }}
         onMouseLeave={() => {
@@ -546,6 +812,7 @@ export const App: React.FC = () => {
       {screen === 'menu' && (
         <MainMenu
           hud={hud}
+          layoutMode={layout.layoutMode}
           onPlay={() => {
             setScreen('playing');
             cameraRef.current.focusPrepCourtyard(save.batches.length);
@@ -560,27 +827,24 @@ export const App: React.FC = () => {
         <>
           <TopBar
             hud={hud}
-            onToggleMute={() => {
-              save.settings.muted = !save.settings.muted;
-              soundEngine.muted = save.settings.muted;
-              if (!save.settings.muted) soundEngine.play('ui_confirm');
-              saveSystem.save();
-              syncHud();
-            }}
-            onToggleSpeed={() => {
-              save.settings.gameSpeed = save.settings.gameSpeed === 1 ? 2 : 1;
-              saveSystem.save();
-              syncHud();
-            }}
-            onOpenPause={() => setPauseSettingsOpen(true)}
+            layoutMode={layout.layoutMode}
+            isFullscreen={isFullscreen}
+            canFullscreen={canFullscreen}
+            onToggleMute={handleToggleMute}
+            onToggleSpeed={handleToggleSpeed}
+            onToggleFullscreen={toggleFullscreen}
+            onOpenPause={handleOpenPause}
           />
 
-          {hud.phase === 'battle' && <BossHealthBar boss={hud.boss} />}
+          {hud.phase === 'battle' && (
+            <BossHealthBar boss={hud.boss} layoutMode={layout.layoutMode} />
+          )}
 
-          <AnnouncementRibbon announcement={announcement} />
+          <AnnouncementRibbon announcement={announcement} layoutMode={layout.layoutMode} />
 
           {hud.phase === 'prep' && (
             <BottomPrepBar
+              layoutMode={layout.layoutMode}
               activeTool={activeTool}
               selectionMode={selectionMode}
               mergeableCount={mergeableCount}
@@ -590,17 +854,11 @@ export const App: React.FC = () => {
               totalPlacedUnits={totalPlacedUnits}
               batchCount={save.batches.length}
               selectedBatchIdx={selectedBatchIdx}
-              onFocusBatch={(idx) => {
-                setSelectedBatchIdx(idx);
-                const cw = canvasRef.current?.clientWidth || window.innerWidth;
-                const ch = canvasRef.current?.clientHeight || window.innerHeight;
-                cameraRef.current.focusBatch(idx, save.batches.length, cw, ch);
-                syncHud();
-              }}
+              onFocusBatch={handleFocusBatch}
               onSelectTool={setActiveTool}
               onSelectMode={setSelectionMode}
               onMerge={handleMerge}
-              onOpenUpgrades={() => setUpgradesOpen(true)}
+              onOpenUpgrades={handleOpenUpgrades}
               onStartWave={handleStartWave}
             />
           )}
@@ -608,22 +866,9 @@ export const App: React.FC = () => {
           {hud.phase === 'battle' && (
             <BottomBattleBar
               hud={hud}
-              onRadarSeek={(normX) => {
-                save.settings.autoFocus = false;
-                const cw = canvasRef.current?.clientWidth || window.innerWidth;
-                cameraRef.current.setViewportCenterFromRadar(normX, cw, save.batches.length);
-                syncHud();
-              }}
-              onToggleAutoFocus={() => {
-                save.settings.autoFocus = !save.settings.autoFocus;
-                saveSystem.save();
-                syncHud();
-              }}
-              onToggleSpeed={() => {
-                save.settings.gameSpeed = save.settings.gameSpeed === 1 ? 2 : 1;
-                saveSystem.save();
-                syncHud();
-              }}
+              layoutMode={layout.layoutMode}
+              onRadarSeek={handleRadarSeek}
+              onToggleAutoFocus={handleToggleAutoFocus}
             />
           )}
         </>
@@ -651,6 +896,7 @@ export const App: React.FC = () => {
           context={screen === 'menu' ? 'menu' : 'playing'}
           phase={hud.phase}
           settings={save.settings}
+          canFullscreen={canFullscreen}
           onClose={() => setPauseSettingsOpen(false)}
           onChangeVolume={(vol) => {
             save.settings.sfxVolume = vol;
@@ -658,24 +904,22 @@ export const App: React.FC = () => {
             saveSystem.save();
             syncHud();
           }}
-          onToggleMuted={() => {
-            save.settings.muted = !save.settings.muted;
-            soundEngine.muted = save.settings.muted;
-            saveSystem.save();
-            syncHud();
-          }}
-          onToggleAutoFocus={() => {
-            save.settings.autoFocus = !save.settings.autoFocus;
-            saveSystem.save();
-            syncHud();
-          }}
+          onToggleMuted={handleToggleMute}
+          onToggleAutoFocus={handleToggleAutoFocus}
           onToggleFloatingNumbers={() => {
             save.settings.showFloatingNumbers = !save.settings.showFloatingNumbers;
             saveSystem.save();
             syncHud();
           }}
-          onToggleSpeed={() => {
-            save.settings.gameSpeed = save.settings.gameSpeed === 1 ? 2 : 1;
+          onToggleSpeed={handleToggleSpeed}
+          onChangeQuality={(quality) => {
+            save.settings.graphicsQuality = quality;
+            renderer3dRef.current?.setQuality(quality, layout.isPhone);
+            saveSystem.save();
+            syncHud();
+          }}
+          onToggleAutoFullscreen={() => {
+            save.settings.autoFullscreen = !save.settings.autoFullscreen;
             saveSystem.save();
             syncHud();
           }}
@@ -859,6 +1103,13 @@ export const App: React.FC = () => {
           syncHud();
         }}
       />
+
+      {isPortraitBlocked && (
+        <RotateOverlay
+          canFullscreen={canFullscreen}
+          onEnterLandscape={() => void enterFullscreen()}
+        />
+      )}
     </div>
   );
 };

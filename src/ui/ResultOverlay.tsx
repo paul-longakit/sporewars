@@ -69,8 +69,8 @@ export const ResultOverlay: React.FC<ResultOverlayProps> = ({
         </div>
 
         <div
-          className="wl-modal-body"
-          style={{ padding: '32px 22px 20px', alignItems: 'center', textAlign: 'center', gap: 14 }}
+          className="wl-modal-body wl-scroll"
+          style={{ padding: '26px 18px 16px', alignItems: 'center', textAlign: 'center', gap: 11, overflowY: 'auto' }}
         >
           {isVictory ? (
             /* 3 Mastery Stars Row (#prop-star-row) */

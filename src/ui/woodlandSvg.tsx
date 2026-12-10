@@ -272,7 +272,11 @@ export type UtilityIconKind =
   | 'close'
   | 'lock'
   | 'check'
-  | 'dev';
+  | 'dev'
+  | 'fullscreen'
+  | 'exitFullscreen'
+  | 'rotatePhone'
+  | 'mode';
 
 export const UtilityIconSvg: React.FC<{ kind: UtilityIconKind; size?: number }> = ({
   kind,
@@ -359,6 +363,57 @@ export const UtilityIconSvg: React.FC<{ kind: UtilityIconKind; size?: number }> 
       return (
         <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
           <path d="M 8 7 L 3 12 L 8 17 M 16 7 L 21 12 L 16 17 M 14 5 L 10 19" fill="none" stroke="#231A15" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      );
+    case 'fullscreen':
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+          <path
+            d="M 4 9 V 4 H 9 M 15 4 H 20 V 9 M 20 15 V 20 H 15 M 9 20 H 4 V 15"
+            fill="none"
+            stroke="#231A15"
+            strokeWidth="2.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      );
+    case 'exitFullscreen':
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+          <path
+            d="M 9 4 V 9 H 4 M 15 9 H 20 M 15 9 V 4 M 20 15 H 15 V 20 M 4 15 H 9 V 20"
+            fill="none"
+            stroke="#231A15"
+            strokeWidth="2.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      );
+    case 'rotatePhone':
+      return (
+        <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+          <rect x="14" y="6" width="20" height="34" rx="4" fill="#FAF6EE" stroke="#231A15" strokeWidth="3" />
+          <rect x="17" y="10" width="14" height="22" rx="1.5" fill="#4F8C46" stroke="#231A15" strokeWidth="1.8" />
+          <circle cx="24" cy="36" r="1.8" fill="#231A15" />
+          <path
+            d="M 8 24 A 16 16 0 0 1 18 10"
+            fill="none"
+            stroke="#F4C158"
+            strokeWidth="3.2"
+            strokeLinecap="round"
+          />
+          <polygon points="18,6 22,12 14,13" fill="#F4C158" stroke="#231A15" strokeWidth="1.2" />
+        </svg>
+      );
+    case 'mode':
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="3" y="3" width="8" height="8" rx="2" fill="#231A15" />
+          <rect x="13" y="3" width="8" height="8" rx="2" fill="none" stroke="#231A15" strokeWidth="2.2" />
+          <rect x="3" y="13" width="8" height="8" rx="2" fill="none" stroke="#231A15" strokeWidth="2.2" />
+          <rect x="13" y="13" width="8" height="8" rx="2" fill="none" stroke="#231A15" strokeWidth="2.2" />
         </svg>
       );
   }

@@ -30,6 +30,11 @@
   --wl-font-display: 'Trebuchet MS', 'Arial Rounded MT Bold', 'Segoe UI', sans-serif;
   --wl-font-ui: 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
   --wl-font-mono: 'Consolas', 'DejaVu Sans Mono', monospace;
+  --sa-top: env(safe-area-inset-top, 0px);
+  --sa-right: env(safe-area-inset-right, 0px);
+  --sa-bottom: env(safe-area-inset-bottom, 0px);
+  --sa-left: env(safe-area-inset-left, 0px);
+  --wl-shadow-soft: 0 6px 18px rgba(18, 12, 9, 0.32);
 }
 
 * {
@@ -43,9 +48,12 @@ body,
 #root {
   margin: 0;
   padding: 0;
-  width: 100vw;
-  height: 100vh;
+  width: 100%;
+  height: 100dvh;
   overflow: hidden;
+  overscroll-behavior: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
   background: #4e7d2e;
   color: var(--wl-ink);
   font-family: var(--wl-font-ui);
@@ -71,28 +79,40 @@ body,
    ============================================================================ */
 
 .wl-sticker {
-  border: 3px solid var(--wl-ink);
-  box-shadow: 0 0 0 3px var(--wl-sticker), 0 6px 14px rgba(20, 14, 11, 0.42);
+  border: 2px solid var(--wl-ink);
+  box-shadow: 0 0 0 1.5px var(--wl-sticker), var(--wl-shadow-soft);
 }
 
 .wl-sticker-sm {
-  border: 2.5px solid var(--wl-ink);
-  box-shadow: 0 0 0 2.5px var(--wl-sticker), 0 4px 10px rgba(20, 14, 11, 0.35);
+  border: 2px solid var(--wl-ink);
+  box-shadow: 0 0 0 1.5px var(--wl-sticker), 0 3px 8px rgba(20, 14, 11, 0.28);
+}
+
+.wl-island {
+  border: 2px solid var(--wl-ink);
+  box-shadow: 0 0 0 1.5px var(--wl-sticker), var(--wl-shadow-soft);
+  border-radius: 15px;
+  background: linear-gradient(180deg, rgba(138, 95, 64, 0.94), rgba(88, 56, 36, 0.95));
+  padding: 5px 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .wl-pill {
   background: linear-gradient(180deg, var(--wl-parchment-hi), var(--wl-parchment-lo));
-  border: 2.5px solid var(--wl-ink);
-  box-shadow: 0 0 0 2.5px var(--wl-sticker), 0 4px 10px rgba(20, 14, 11, 0.35);
+  border: 2px solid var(--wl-ink);
+  box-shadow: 0 0 0 1.5px var(--wl-sticker), 0 3px 8px rgba(20, 14, 11, 0.28);
   border-radius: 999px;
-  padding: 4px 12px 4px 6px;
+  padding: 3px 9px 3px 5px;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 5px;
   font-family: var(--wl-font-display);
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 800;
   color: var(--wl-ink);
+  white-space: nowrap;
 }
 
 .wl-text-stroke {
@@ -112,22 +132,23 @@ body,
 .wl-btn {
   position: relative;
   appearance: none;
-  border: 3px solid var(--wl-ink);
-  box-shadow: 0 0 0 2.5px var(--wl-sticker), 0 4px 8px rgba(20, 14, 11, 0.36);
-  border-radius: 13px;
-  padding: 8px 16px;
+  border: 2px solid var(--wl-ink);
+  box-shadow: 0 0 0 1.5px var(--wl-sticker), 0 3px 7px rgba(20, 14, 11, 0.3);
+  border-radius: 11px;
+  padding: 6px 13px;
   font-family: var(--wl-font-display);
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 800;
-  letter-spacing: 0.4px;
+  letter-spacing: 0.3px;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  min-height: 38px;
+  gap: 6px;
+  min-height: 36px;
   transition: transform 0.08s ease, filter 0.14s ease, box-shadow 0.14s ease;
   overflow: hidden;
+  white-space: nowrap;
 }
 
 .wl-btn::before {
@@ -207,12 +228,12 @@ body,
 }
 
 .wl-icon-btn {
-  width: 44px;
-  height: 44px;
+  width: 36px;
+  height: 36px;
   border-radius: 50%;
   padding: 0;
-  border: 3px solid var(--wl-ink);
-  box-shadow: 0 0 0 2.5px var(--wl-sticker), 0 4px 10px rgba(20, 14, 11, 0.38);
+  border: 2px solid var(--wl-ink);
+  box-shadow: 0 0 0 1.5px var(--wl-sticker), 0 3px 8px rgba(20, 14, 11, 0.32);
   background: linear-gradient(180deg, var(--wl-timber-hi), var(--wl-timber-lo));
   display: inline-flex;
   align-items: center;
@@ -222,11 +243,17 @@ body,
   transition: transform 0.08s ease, filter 0.14s ease;
 }
 
+.wl-icon-btn::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+
 .wl-icon-btn-inner {
-  width: 32px;
-  height: 32px;
+  width: 26px;
+  height: 26px;
   border-radius: 50%;
-  border: 2px solid var(--wl-ink);
+  border: 1.8px solid var(--wl-ink);
   background: linear-gradient(180deg, var(--wl-parchment-hi), var(--wl-parchment-lo));
   display: flex;
   align-items: center;
@@ -257,13 +284,13 @@ body,
 
 .top-bar {
   position: absolute;
-  top: max(10px, env(safe-area-inset-top));
-  left: max(12px, env(safe-area-inset-left));
-  right: max(12px, env(safe-area-inset-right));
+  top: max(8px, var(--sa-top));
+  left: max(10px, var(--sa-left));
+  right: max(10px, var(--sa-right));
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   pointer-events: none;
   z-index: 20;
 }
@@ -272,22 +299,25 @@ body,
   pointer-events: auto;
 }
 
-.bottom-bar {
+.hud-bottom-dock {
   position: absolute;
-  bottom: max(10px, env(safe-area-inset-bottom));
-  left: max(12px, env(safe-area-inset-left));
-  right: max(12px, env(safe-area-inset-right));
+  bottom: max(8px, var(--sa-bottom));
+  left: max(10px, var(--sa-left));
+  right: max(10px, var(--sa-right));
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: space-between;
-  gap: 12px;
-  background: linear-gradient(180deg, var(--wl-timber-hi), var(--wl-timber) 55%, var(--wl-timber-lo));
-  border: 3.5px solid var(--wl-ink);
-  box-shadow: 0 0 0 3px var(--wl-sticker), 0 10px 26px rgba(20, 14, 11, 0.45);
-  border-radius: 20px;
-  padding: 9px 14px;
+  gap: 8px;
+  pointer-events: none;
   z-index: 20;
-  flex-wrap: wrap;
+}
+
+.hud-bottom-dock > * {
+  pointer-events: auto;
+}
+
+.hud-bottom-dock.is-centered {
+  justify-content: center;
 }
 
 /* ============================================================================
@@ -521,12 +551,12 @@ input[type='range'].wl-slider::-moz-range-thumb {
 /* Unit Deck Cards */
 .wl-unit-card {
   position: relative;
-  width: 96px;
-  border-radius: 14px;
-  padding: 5px;
+  width: 76px;
+  border-radius: 12px;
+  padding: 3.5px;
   background: linear-gradient(180deg, var(--wl-timber-hi), var(--wl-timber-lo));
-  border: 2.8px solid var(--wl-ink);
-  box-shadow: 0 0 0 2.2px var(--wl-sticker), 0 4px 10px rgba(20, 14, 11, 0.38);
+  border: 2px solid var(--wl-ink);
+  box-shadow: 0 0 0 1.5px var(--wl-sticker), 0 3px 8px rgba(20, 14, 11, 0.34);
   cursor: pointer;
   display: flex;
   flex-direction: column;
@@ -534,18 +564,108 @@ input[type='range'].wl-slider::-moz-range-thumb {
   transition: transform 0.12s ease, box-shadow 0.14s ease, filter 0.14s ease;
 }
 
-.wl-unit-card:hover {
-  transform: translateY(-3px);
+@media (hover: hover) {
+  .wl-unit-card:hover {
+    transform: translateY(-3px);
+  }
 }
 
 .wl-unit-card.selected {
   background: linear-gradient(180deg, var(--wl-amber-hi), var(--wl-amber-lo));
-  transform: translateY(-5px);
-  box-shadow: 0 0 0 2.5px var(--wl-sticker), 0 0 14px rgba(229, 169, 60, 0.9), 0 6px 14px rgba(20, 14, 11, 0.45);
+  transform: translateY(-4px);
+  box-shadow: 0 0 0 2px var(--wl-sticker), 0 0 12px rgba(229, 169, 60, 0.85), 0 5px 12px rgba(20, 14, 11, 0.4);
 }
 
 .wl-unit-card.unaffordable {
   opacity: 0.62;
+}
+
+/* ============================================================================
+   PHONE LANDSCAPE & COMPACT DESKTOP OVERRIDES
+   ============================================================================ */
+
+.game-shell[data-layout='phone'] .top-bar {
+  top: max(5px, var(--sa-top));
+  left: max(8px, var(--sa-left));
+  right: max(8px, var(--sa-right));
+  gap: 6px;
+}
+
+.game-shell[data-layout='phone'] .hud-bottom-dock {
+  bottom: max(5px, var(--sa-bottom));
+  left: max(8px, var(--sa-left));
+  right: max(8px, var(--sa-right));
+  gap: 6px;
+}
+
+.game-shell[data-layout='phone'] .wl-island {
+  padding: 4px 6px;
+  border-radius: 12px;
+  gap: 5px;
+}
+
+.game-shell[data-layout='phone'] .wl-icon-btn {
+  width: 32px;
+  height: 32px;
+}
+
+.game-shell[data-layout='phone'] .wl-icon-btn-inner {
+  width: 22px;
+  height: 22px;
+}
+
+.game-shell[data-layout='phone'] .wl-unit-card {
+  width: 54px;
+  padding: 2.5px;
+  border-radius: 10px;
+}
+
+.game-shell[data-layout='phone'] .wl-btn {
+  min-height: 32px;
+  padding: 4px 10px;
+  font-size: 12px;
+  border-radius: 9px;
+}
+
+.game-shell[data-layout='phone'] .modal-backdrop {
+  padding: 8px;
+}
+
+.game-shell[data-layout='phone'] .wl-modal-frame {
+  max-height: calc(100dvh - 16px);
+  padding: 9px;
+  border-radius: 18px;
+  margin-top: 8px !important;
+}
+
+.game-shell[data-layout='phone'] .wl-close-btn {
+  top: -10px;
+  right: -10px;
+  width: 32px;
+  height: 32px;
+}
+
+@keyframes wl-rotate-hint {
+  0%,
+  15% {
+    transform: rotate(0deg);
+  }
+  50%,
+  75% {
+    transform: rotate(-90deg);
+  }
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wl-modal-frame,
+  .wl-btn,
+  .wl-unit-card {
+    animation: none !important;
+    transition: none !important;
+  }
 }
 
 @keyframes wl-pop-in {

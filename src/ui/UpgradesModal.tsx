@@ -115,61 +115,54 @@ export const UpgradesModal: React.FC<UpgradesModalProps> = ({
           <UtilityIconSvg kind="close" size={18} />
         </button>
 
-        <div className="wl-modal-body" style={{ paddingTop: 18 }}>
-          {/* Currency Header Strip */}
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'flex-end',
-              gap: 10,
-              padding: '4px 18px 8px',
-            }}
-          >
-            <div className="wl-pill">
-              <SpiritIconSvg size={18} />
-              <span>{save.spirits} Spirits</span>
+        <div className="wl-modal-body" style={{ paddingTop: 14 }}>
+          {/* Folder Tabs + Inline Currency Pills */}
+          <div className="wl-folder-tabs" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
+            <div style={{ display: 'flex', alignItems: 'flex-end', gap: 6 }}>
+              <button
+                className={`wl-folder-tab ${tab === 'castle' ? 'active' : ''}`}
+                onClick={() => {
+                  soundEngine.play('ui_confirm');
+                  setTab('castle');
+                }}
+              >
+                CASTLE
+                {castleAffordable > 0 && <span className="wl-tab-badge">{castleAffordable}</span>}
+              </button>
+
+              <button
+                className={`wl-folder-tab ${tab === 'grid' ? 'active' : ''}`}
+                onClick={() => {
+                  soundEngine.play('ui_confirm');
+                  setTab('grid');
+                }}
+              >
+                GRID &amp; BATCHES
+                {gridAffordable > 0 && <span className="wl-tab-badge">{gridAffordable}</span>}
+              </button>
+
+              <button
+                className={`wl-folder-tab ${tab === 'global' ? 'active' : ''}`}
+                onClick={() => {
+                  soundEngine.play('ui_confirm');
+                  setTab('global');
+                }}
+              >
+                GLOBAL
+                {globalAffordable > 0 && <span className="wl-tab-badge">{globalAffordable}</span>}
+              </button>
             </div>
-            <div className="wl-pill">
-              <CoinIconSvg size={18} />
-              <span>{save.coins} Coins</span>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, paddingBottom: 6 }}>
+              <div className="wl-pill" style={{ padding: '2px 8px 2px 5px', fontSize: 12 }}>
+                <SpiritIconSvg size={15} />
+                <span>{save.spirits}</span>
+              </div>
+              <div className="wl-pill" style={{ padding: '2px 8px 2px 5px', fontSize: 12 }}>
+                <CoinIconSvg size={15} />
+                <span>{save.coins}</span>
+              </div>
             </div>
-          </div>
-
-          {/* Folder Tabs (#prop-tabs) */}
-          <div className="wl-folder-tabs">
-            <button
-              className={`wl-folder-tab ${tab === 'castle' ? 'active' : ''}`}
-              onClick={() => {
-                soundEngine.play('ui_confirm');
-                setTab('castle');
-              }}
-            >
-              CASTLE DEFENDERS
-              {castleAffordable > 0 && <span className="wl-tab-badge">{castleAffordable}</span>}
-            </button>
-
-            <button
-              className={`wl-folder-tab ${tab === 'grid' ? 'active' : ''}`}
-              onClick={() => {
-                soundEngine.play('ui_confirm');
-                setTab('grid');
-              }}
-            >
-              GRID &amp; BATCHES
-              {gridAffordable > 0 && <span className="wl-tab-badge">{gridAffordable}</span>}
-            </button>
-
-            <button
-              className={`wl-folder-tab ${tab === 'global' ? 'active' : ''}`}
-              onClick={() => {
-                soundEngine.play('ui_confirm');
-                setTab('global');
-              }}
-            >
-              GLOBAL UPGRADES
-              {globalAffordable > 0 && <span className="wl-tab-badge">{globalAffordable}</span>}
-            </button>
           </div>
 
           {/* Scrollable Upgrade Rows */}

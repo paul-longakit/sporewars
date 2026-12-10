@@ -50,15 +50,27 @@ describe('HUD Telemetry & Settings Validation', () => {
     expect(world.units).toHaveLength(0);
   });
 
-  it('validates and clamps sfxVolume and showFloatingNumbers in saveConfig', () => {
+  it('validates and clamps sfxVolume, showFloatingNumbers, graphicsQuality, and autoFullscreen in saveConfig', () => {
     const def = defaultSave();
-    const s1 = { ...def, settings: { ...def.settings, sfxVolume: 2.5, showFloatingNumbers: 'yes' as unknown as boolean } };
+    const s1 = {
+      ...def,
+      settings: {
+        ...def.settings,
+        sfxVolume: 2.5,
+        showFloatingNumbers: 'yes' as unknown as boolean,
+        graphicsQuality: 'ultra' as unknown as 'auto',
+        autoFullscreen: 1 as unknown as boolean,
+      },
+    };
     validateSave(s1, def);
     expect(s1.settings.sfxVolume).toBe(1);
     expect(s1.settings.showFloatingNumbers).toBe(true);
+    expect(s1.settings.graphicsQuality).toBe('auto');
+    expect(s1.settings.autoFullscreen).toBe(true);
 
-    const s2 = { ...def, settings: { ...def.settings, sfxVolume: -0.5 } };
+    const s2 = { ...def, settings: { ...def.settings, sfxVolume: -0.5, graphicsQuality: 'low' as const } };
     validateSave(s2, def);
     expect(s2.settings.sfxVolume).toBe(0);
+    expect(s2.settings.graphicsQuality).toBe('low');
   });
 });

@@ -1,0 +1,16 @@
+{
+  "name": "Sporewars",
+  "short_name": "Sporewars",
+  "start_url": ".",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#386832",
+  "theme_color": "#386832",
+  "icons": [
+    {
+      "src": "./assets/units/swordsman.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    }
+  ]
+}

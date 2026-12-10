@@ -71,7 +71,7 @@ export const StageSelectModal: React.FC<StageSelectModalProps> = ({
           <UtilityIconSvg kind="close" size={18} />
         </button>
 
-        <div className="wl-modal-body" style={{ padding: '28px 20px 18px', gap: 16 }}>
+        <div className="wl-modal-body wl-scroll" style={{ padding: '24px 18px 16px', gap: 12, overflowY: 'auto' }}>
           {/* Winding 5-Stage Node Path (#prop-map-nodes) */}
           <div
             style={{
