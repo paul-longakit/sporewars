@@ -1,0 +1,1188 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 2140" width="1600" height="2140">
+  <defs>
+    <!-- Signature Sticker Cutout + Soft Drop Shadow Filter (matches game's white paper-cutout sprite style) -->
+    <filter id="sticker" x="-8%" y="-8%" width="116%" height="122%">
+      <feMorphology in="SourceAlpha" operator="dilate" radius="4" result="dilated"/>
+      <feFlood flood-color="#FAF6EE" result="whiteFill"/>
+      <feComposite in="whiteFill" in2="dilated" operator="in" result="whiteOutline"/>
+      <feDropShadow dx="0" dy="4" stdDeviation="3.5" flood-color="#140E0B" flood-opacity="0.42" result="shadowedOutline"/>
+      <feMerge>
+        <feMergeNode in="shadowedOutline"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+
+    <!-- Lighter Sticker Outline for Small Icons & Mini Bars -->
+    <filter id="sticker-sm" x="-12%" y="-12%" width="124%" height="128%">
+      <feMorphology in="SourceAlpha" operator="dilate" radius="2.8" result="dilated"/>
+      <feFlood flood-color="#FAF6EE" result="whiteFill"/>
+      <feComposite in="whiteFill" in2="dilated" operator="in" result="whiteOutline"/>
+      <feDropShadow dx="0" dy="2.5" stdDeviation="2" flood-color="#140E0B" flood-opacity="0.38" result="shadowedOutline"/>
+      <feMerge>
+        <feMergeNode in="shadowedOutline"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+
+    <!-- Soft Glow for Selected Card / Viewport -->
+    <filter id="amber-glow" x="-12%" y="-12%" width="124%" height="124%">
+      <feDropShadow dx="0" dy="0" stdDeviation="6" flood-color="#E5A93C" flood-opacity="0.85"/>
+    </filter>
+
+    <!-- Gradients: Woodland Parchment & Cap Palette -->
+    <linearGradient id="bg-sheet" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#29312B"/>
+      <stop offset="100%" stop-color="#1B211D"/>
+    </linearGradient>
+
+    <linearGradient id="grad-parchment" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#F7ECD6"/>
+      <stop offset="100%" stop-color="#E3CCA2"/>
+    </linearGradient>
+
+    <linearGradient id="grad-timber" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#946544"/>
+      <stop offset="50%" stop-color="#7C5338"/>
+      <stop offset="100%" stop-color="#5A3A26"/>
+    </linearGradient>
+
+    <linearGradient id="grad-timber-dark" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#543827"/>
+      <stop offset="100%" stop-color="#362318"/>
+    </linearGradient>
+
+    <linearGradient id="grad-stone" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#A8ACB2"/>
+      <stop offset="55%" stop-color="#8E9298"/>
+      <stop offset="100%" stop-color="#646870"/>
+    </linearGradient>
+
+    <linearGradient id="grad-emerald" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#68AD5D"/>
+      <stop offset="50%" stop-color="#4F8C46"/>
+      <stop offset="100%" stop-color="#386832"/>
+    </linearGradient>
+
+    <linearGradient id="grad-crimson" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#EC624E"/>
+      <stop offset="50%" stop-color="#D94B38"/>
+      <stop offset="100%" stop-color="#A83222"/>
+    </linearGradient>
+
+    <linearGradient id="grad-amber" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#F4C158"/>
+      <stop offset="50%" stop-color="#E5A93C"/>
+      <stop offset="100%" stop-color="#BE7F1C"/>
+    </linearGradient>
+
+    <linearGradient id="grad-violet" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#9B6AC4"/>
+      <stop offset="50%" stop-color="#7E4EA8"/>
+      <stop offset="100%" stop-color="#58327A"/>
+    </linearGradient>
+
+    <linearGradient id="grad-radar-track" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#2D2622"/>
+      <stop offset="50%" stop-color="#3B312B"/>
+      <stop offset="100%" stop-color="#251F1B"/>
+    </linearGradient>
+
+    <linearGradient id="grad-dirt-strip" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#785B3E"/>
+      <stop offset="100%" stop-color="#59422C"/>
+    </linearGradient>
+
+    <!-- Subtle wood-grain hatch pattern -->
+    <pattern id="grid-bg" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#FFFFFF" stroke-opacity="0.035" stroke-width="1"/>
+    </pattern>
+
+    <!-- Typography classes -->
+    <style>
+      .font-display { font-family: 'Trebuchet MS', 'Arial Rounded MT Bold', 'Segoe UI', sans-serif; font-weight: 800; letter-spacing: 0.6px; }
+      .font-ui { font-family: 'Segoe UI', 'Helvetica Neue', Arial, sans-serif; font-weight: 700; }
+      .font-mono { font-family: 'Consolas', 'DejaVu Sans Mono', monospace; font-weight: 700; }
+      .section-label { font-family: 'Segoe UI', Arial, sans-serif; font-size: 13px; font-weight: 800; letter-spacing: 1.8px; fill: #C8D6C3; }
+      .id-tag { font-family: 'Consolas', monospace; font-size: 11px; font-weight: 700; fill: #8DA08A; }
+    </style>
+  </defs>
+
+  <!-- ===================================================================== -->
+  <!-- LAYER 0: PRESENTATION BACKDROP (hide/delete when slicing into engine) -->
+  <!-- ===================================================================== -->
+  <g id="sheet-backdrop">
+    <rect width="1600" height="2140" fill="url(#bg-sheet)"/>
+    <rect width="1600" height="2140" fill="url(#grid-bg)"/>
+    <!-- Subtle section container panels -->
+    <rect x="28" y="132" width="1544" height="176" rx="14" fill="#131815" fill-opacity="0.45" stroke="#455447" stroke-width="1.2"/>
+    <rect x="28" y="324" width="1544" height="252" rx="14" fill="#131815" fill-opacity="0.45" stroke="#455447" stroke-width="1.2"/>
+    <rect x="28" y="592" width="1544" height="206" rx="14" fill="#131815" fill-opacity="0.45" stroke="#455447" stroke-width="1.2"/>
+    <rect x="28" y="814" width="1544" height="362" rx="14" fill="#131815" fill-opacity="0.45" stroke="#455447" stroke-width="1.2"/>
+    <rect x="28" y="1192" width="1544" height="464" rx="14" fill="#131815" fill-opacity="0.45" stroke="#455447" stroke-width="1.2"/>
+    <rect x="28" y="1672" width="1544" height="444" rx="14" fill="#131815" fill-opacity="0.45" stroke="#455447" stroke-width="1.2"/>
+  </g>
+
+  <!-- ===================================================================== -->
+  <!-- LAYER 1: HEADER & PALETTE SWATCHES                                    -->
+  <!-- ===================================================================== -->
+  <g id="sheet-header">
+    <!-- Title Block -->
+    <text x="44" y="58" class="font-display" font-size="28" fill="#FAF6EE">WOODLAND STICKER HUD — REUSABLE SVG SHEET</text>
+    <text x="44" y="84" class="font-ui" font-size="13.5" fill="#A9BAA6">Style: Double-Outline Paper Cutout (#FAF6EE + #231A15)  •  Palette: Woodland Parchment &amp; Cap  •  Slice by &lt;g id="..."&gt;</text>
+    <line x1="44" y1="102" x2="760" y2="102" stroke="#4D5F4E" stroke-width="1.5"/>
+
+    <!-- Palette Swatch Strip (9 cohesive colors) -->
+    <g id="palette-swatches" transform="translate(835, 26)">
+      <text x="0" y="12" class="section-label" font-size="11" fill="#A9BAA6">COLOR PALETTE (WOODLAND PARCHMENT &amp; CAP)</text>
+      <!-- 1. Espresso Ink -->
+      <g transform="translate(0, 24)">
+        <rect width="68" height="34" rx="8" fill="#231A15" stroke="#FAF6EE" stroke-width="2"/>
+        <text x="34" y="50" text-anchor="middle" class="font-mono" font-size="10.5" fill="#DCE5D9">#231A15</text>
+        <text x="34" y="63" text-anchor="middle" class="font-ui" font-size="9.5" fill="#8DA08A">Ink</text>
+      </g>
+      <!-- 2. Sticker White -->
+      <g transform="translate(80, 24)">
+        <rect width="68" height="34" rx="8" fill="#FAF6EE" stroke="#231A15" stroke-width="2"/>
+        <text x="34" y="50" text-anchor="middle" class="font-mono" font-size="10.5" fill="#DCE5D9">#FAF6EE</text>
+        <text x="34" y="63" text-anchor="middle" class="font-ui" font-size="9.5" fill="#8DA08A">Sticker</text>
+      </g>
+      <!-- 3. Parchment -->
+      <g transform="translate(160, 24)">
+        <rect width="68" height="34" rx="8" fill="#F2E3C6" stroke="#231A15" stroke-width="2"/>
+        <text x="34" y="50" text-anchor="middle" class="font-mono" font-size="10.5" fill="#DCE5D9">#F2E3C6</text>
+        <text x="34" y="63" text-anchor="middle" class="font-ui" font-size="9.5" fill="#8DA08A">Parchment</text>
+      </g>
+      <!-- 4. Timber -->
+      <g transform="translate(240, 24)">
+        <rect width="68" height="34" rx="8" fill="#7C5338" stroke="#FAF6EE" stroke-width="2"/>
+        <text x="34" y="50" text-anchor="middle" class="font-mono" font-size="10.5" fill="#DCE5D9">#7C5338</text>
+        <text x="34" y="63" text-anchor="middle" class="font-ui" font-size="9.5" fill="#8DA08A">Timber</text>
+      </g>
+      <!-- 5. Castle Stone -->
+      <g transform="translate(320, 24)">
+        <rect width="68" height="34" rx="8" fill="#8E9298" stroke="#FAF6EE" stroke-width="2"/>
+        <text x="34" y="50" text-anchor="middle" class="font-mono" font-size="10.5" fill="#DCE5D9">#8E9298</text>
+        <text x="34" y="63" text-anchor="middle" class="font-ui" font-size="9.5" fill="#8DA08A">Stone</text>
+      </g>
+      <!-- 6. Cap Crimson -->
+      <g transform="translate(400, 24)">
+        <rect width="68" height="34" rx="8" fill="#D94B38" stroke="#FAF6EE" stroke-width="2"/>
+        <text x="34" y="50" text-anchor="middle" class="font-mono" font-size="10.5" fill="#DCE5D9">#D94B38</text>
+        <text x="34" y="63" text-anchor="middle" class="font-ui" font-size="9.5" fill="#8DA08A">Crimson</text>
+      </g>
+      <!-- 7. Moss Emerald -->
+      <g transform="translate(480, 24)">
+        <rect width="68" height="34" rx="8" fill="#4F8C46" stroke="#FAF6EE" stroke-width="2"/>
+        <text x="34" y="50" text-anchor="middle" class="font-mono" font-size="10.5" fill="#DCE5D9">#4F8C46</text>
+        <text x="34" y="63" text-anchor="middle" class="font-ui" font-size="9.5" fill="#8DA08A">Emerald</text>
+      </g>
+      <!-- 8. Spore Amber -->
+      <g transform="translate(560, 24)">
+        <rect width="68" height="34" rx="8" fill="#E5A93C" stroke="#FAF6EE" stroke-width="2"/>
+        <text x="34" y="50" text-anchor="middle" class="font-mono" font-size="10.5" fill="#DCE5D9">#E5A93C</text>
+        <text x="34" y="63" text-anchor="middle" class="font-ui" font-size="9.5" fill="#8DA08A">Amber</text>
+      </g>
+      <!-- 9. Swarm Violet -->
+      <g transform="translate(640, 24)">
+        <rect width="68" height="34" rx="8" fill="#7E4EA8" stroke="#FAF6EE" stroke-width="2"/>
+        <text x="34" y="50" text-anchor="middle" class="font-mono" font-size="10.5" fill="#DCE5D9">#7E4EA8</text>
+        <text x="34" y="63" text-anchor="middle" class="font-ui" font-size="9.5" fill="#8DA08A">Violet</text>
+      </g>
+    </g>
+  </g>
+
+  <!-- ===================================================================== -->
+  <!-- ROW 1: TOP HUD BAR COMPONENTS                                         -->
+  <!-- ===================================================================== -->
+  <g id="sheet-guides-row1">
+    <text x="48" y="156" class="section-label">01 // TOP HUD BAR: CASTLE VITALITY, RESOURCES, WAVE PROGRESS &amp; CONTROLS</text>
+    <text x="1552" y="156" text-anchor="end" class="id-tag">#hud-top-left  •  #hud-wave-banner  •  #hud-top-right</text>
+  </g>
+
+  <!-- 1A. CASTLE HP + RESOURCES CLUSTER -->
+  <g id="hud-top-left" transform="translate(54, 178)">
+    <!-- Main Castle HP Bar -->
+    <g id="hud-castle-hp" filter="url(#sticker)">
+      <!-- Timber Outer Frame -->
+      <rect x="44" y="8" width="446" height="44" rx="14" fill="url(#grad-timber)" stroke="#231A15" stroke-width="3.5"/>
+      <!-- Inner Recessed Track -->
+      <rect x="56" y="16" width="424" height="28" rx="9" fill="#2A1D16" stroke="#231A15" stroke-width="2"/>
+      <!-- Emerald HP Fill (83%) -->
+      <rect x="58" y="18" width="352" height="24" rx="7" fill="url(#grad-emerald)"/>
+      <!-- Gloss Highlight -->
+      <rect x="62" y="20" width="344" height="7" rx="3.5" fill="#A6E09B" fill-opacity="0.45"/>
+      <!-- Subtle Segment Ticks -->
+      <line x1="143" y1="18" x2="143" y2="42" stroke="#231A15" stroke-opacity="0.28" stroke-width="2"/>
+      <line x1="228" y1="18" x2="228" y2="42" stroke="#231A15" stroke-opacity="0.28" stroke-width="2"/>
+      <line x1="313" y1="18" x2="313" y2="42" stroke="#231A15" stroke-opacity="0.28" stroke-width="2"/>
+      <line x1="398" y1="18" x2="398" y2="42" stroke="#231A15" stroke-opacity="0.28" stroke-width="2"/>
+      <!-- HP Numeric Readout -->
+      <text x="276" y="35.5" text-anchor="middle" class="font-display" font-size="16" fill="#FAF6EE" stroke="#231A15" stroke-width="3" paint-order="stroke">1,250 / 1,500</text>
+      <!-- Rivets on right end -->
+      <circle cx="481" cy="18" r="2.8" fill="#E5A93C" stroke="#231A15" stroke-width="1.2"/>
+      <circle cx="481" cy="42" r="2.8" fill="#E5A93C" stroke="#231A15" stroke-width="1.2"/>
+
+      <!-- Overlapping Stone Castle Emblem Medallion -->
+      <circle cx="34" cy="30" r="32" fill="url(#grad-timber)" stroke="#231A15" stroke-width="3.5"/>
+      <circle cx="34" cy="30" r="25" fill="url(#grad-parchment)" stroke="#231A15" stroke-width="2"/>
+      <!-- Mini Castle Tower Silhouette -->
+      <path d="M 20 44 L 20 22 L 24 22 L 24 26 L 29 26 L 29 22 L 39 22 L 39 26 L 44 26 L 44 22 L 48 22 L 48 44 Z" fill="url(#grad-stone)" stroke="#231A15" stroke-width="2.2" stroke-linejoin="round"/>
+      <path d="M 30 44 L 30 35 A 4 4 0 0 1 38 35 L 38 44 Z" fill="#5A3A26" stroke="#231A15" stroke-width="1.8"/>
+      <rect x="25" y="29" width="4" height="5" rx="1.5" fill="#231A15"/>
+      <rect x="39" y="29" width="4" height="5" rx="1.5" fill="#231A15"/>
+    </g>
+
+    <!-- Sub-row: Resource Pills (Gold, Mana, Unit Cap) -->
+    <!-- Spore Gold Pill -->
+    <g id="hud-currency-gold" transform="translate(52, 66)" filter="url(#sticker-sm)">
+      <rect x="0" y="0" width="136" height="36" rx="18" fill="url(#grad-parchment)" stroke="#231A15" stroke-width="3"/>
+      <circle cx="19" cy="18" r="13" fill="url(#grad-amber)" stroke="#231A15" stroke-width="2.4"/>
+      <circle cx="19" cy="18" r="7" fill="none" stroke="#FAF6EE" stroke-width="1.5" stroke-dasharray="3 2"/>
+      <text x="19" y="22.5" text-anchor="middle" class="font-display" font-size="13" fill="#5A3A26">S</text>
+      <text x="82" y="24" text-anchor="middle" class="font-display" font-size="18" fill="#231A15">480</text>
+    </g>
+
+    <!-- Mana / Energy Pill -->
+    <g id="hud-currency-mana" transform="translate(204, 66)" filter="url(#sticker-sm)">
+      <rect x="0" y="0" width="144" height="36" rx="18" fill="url(#grad-parchment)" stroke="#231A15" stroke-width="3"/>
+      <circle cx="19" cy="18" r="13" fill="url(#grad-violet)" stroke="#231A15" stroke-width="2.4"/>
+      <path d="M 19 10 L 24 18 L 19 26 L 14 18 Z" fill="#FAF6EE" fill-opacity="0.85"/>
+      <text x="85" y="23.5" text-anchor="middle" class="font-display" font-size="16" fill="#231A15">85 / 100</text>
+    </g>
+
+    <!-- Unit Cap Pill -->
+    <g id="hud-unit-cap" transform="translate(364, 66)" filter="url(#sticker-sm)">
+      <rect x="0" y="0" width="126" height="36" rx="18" fill="url(#grad-parchment)" stroke="#231A15" stroke-width="3"/>
+      <!-- Mini Red Mushroom Cap Icon -->
+      <path d="M 10 21 C 10 11, 29 11, 29 21 Z" fill="#D94B38" stroke="#231A15" stroke-width="2.2"/>
+      <circle cx="16" cy="16" r="2" fill="#FAF6EE"/>
+      <circle cx="23" cy="17" r="1.7" fill="#FAF6EE"/>
+      <rect x="15.5" y="21" width="8" height="6" rx="2" fill="#EED2A8" stroke="#231A15" stroke-width="1.8"/>
+      <text x="77" y="23.5" text-anchor="middle" class="font-display" font-size="16" fill="#231A15">14 / 20</text>
+    </g>
+  </g>
+
+  <!-- 1B. WAVE PROGRESS BANNER -->
+  <g id="hud-wave-banner" transform="translate(612, 178)" filter="url(#sticker)">
+    <!-- Ribbon Tails -->
+    <path d="M 10 20 L 58 20 L 58 64 L 10 64 L 26 42 Z" fill="url(#grad-crimson)" stroke="#231A15" stroke-width="3" stroke-linejoin="round"/>
+    <path d="M 484 20 L 436 20 L 436 64 L 484 64 L 468 42 Z" fill="url(#grad-crimson)" stroke="#231A15" stroke-width="3" stroke-linejoin="round"/>
+    <!-- Main Timber Plaque -->
+    <rect x="44" y="6" width="406" height="72" rx="16" fill="url(#grad-timber)" stroke="#231A15" stroke-width="3.5"/>
+    <rect x="54" y="14" width="386" height="56" rx="11" fill="url(#grad-parchment)" stroke="#231A15" stroke-width="2"/>
+    <!-- Wave Title & Timer -->
+    <text x="74" y="36" class="font-display" font-size="17" fill="#231A15">WAVE 04 / 10</text>
+    <rect x="334" y="20" width="92" height="22" rx="11" fill="#231A15"/>
+    <text x="380" y="35" text-anchor="middle" class="font-mono" font-size="12.5" fill="#F4C158">NEXT 00:18</text>
+    <!-- Wave Progress Bar -->
+    <rect x="74" y="47" width="352" height="14" rx="7" fill="#3B291E" stroke="#231A15" stroke-width="2"/>
+    <rect x="76" y="49" width="192" height="10" rx="5" fill="url(#grad-amber)"/>
+    <!-- Boss / Elite Wave Marker -->
+    <circle cx="268" cy="54" r="9" fill="url(#grad-violet)" stroke="#231A15" stroke-width="2"/>
+    <circle cx="265" cy="53" r="1.7" fill="#FAF6EE"/>
+    <circle cx="271" cy="53" r="1.7" fill="#FAF6EE"/>
+    <circle cx="418" cy="54" r="10" fill="url(#grad-crimson)" stroke="#231A15" stroke-width="2"/>
+    <path d="M 414 54 L 422 54 M 418 50 L 418 58" stroke="#FAF6EE" stroke-width="2" stroke-linecap="round"/>
+    <!-- Bottom Little Tag -->
+    <rect x="172" y="72" width="150" height="24" rx="12" fill="url(#grad-crimson)" stroke="#231A15" stroke-width="2.5"/>
+    <text x="247" y="88" text-anchor="middle" class="font-display" font-size="11.5" fill="#FAF6EE">SWARM INCOMING</text>
+  </g>
+
+  <!-- 1C. UTILITY & SPEED CONTROLS -->
+  <g id="hud-top-right" transform="translate(1168, 188)">
+    <!-- Pause Button -->
+    <g id="hud-btn-pause" transform="translate(0, 0)" filter="url(#sticker)">
+      <circle cx="34" cy="34" r="32" fill="url(#grad-timber)" stroke="#231A15" stroke-width="3.5"/>
+      <circle cx="34" cy="34" r="24" fill="url(#grad-parchment)" stroke="#231A15" stroke-width="2"/>
+      <rect x="24" y="22" width="7" height="24" rx="2.5" fill="#231A15"/>
+      <rect x="37" y="22" width="7" height="24" rx="2.5" fill="#231A15"/>
+    </g>
+    <!-- 2x Fast-Forward Active Button -->
+    <g id="hud-btn-speed" transform="translate(96, 0)" filter="url(#sticker)">
+      <circle cx="34" cy="34" r="32" fill="url(#grad-amber)" stroke="#231A15" stroke-width="3.5"/>
+      <circle cx="34" cy="34" r="24" fill="#FBE19C" stroke="#231A15" stroke-width="2"/>
+      <path d="M 20 23 L 33 34 L 20 45 Z M 34 23 L 47 34 L 34 45 Z" fill="#231A15" stroke="#231A15" stroke-width="1.5" stroke-linejoin="round"/>
+      <rect x="16" y="54" width="36" height="18" rx="9" fill="#231A15"/>
+      <text x="34" y="67" text-anchor="middle" class="font-display" font-size="11" fill="#F4C158">2X</text>
+    </g>
+    <!-- Audio Button -->
+    <g id="hud-btn-audio" transform="translate(192, 0)" filter="url(#sticker)">
+      <circle cx="34" cy="34" r="32" fill="url(#grad-timber)" stroke="#231A15" stroke-width="3.5"/>
+      <circle cx="34" cy="34" r="24" fill="url(#grad-parchment)" stroke="#231A15" stroke-width="2"/>
+      <path d="M 21 29 L 27 29 L 35 22 L 35 46 L 27 39 L 21 39 Z" fill="#231A15"/>
+      <path d="M 40 28 C 44 31, 44 37, 40 40" fill="none" stroke="#231A15" stroke-width="2.8" stroke-linecap="round"/>
+      <path d="M 44 24 C 50 29, 50 39, 44 44" fill="none" stroke="#231A15" stroke-width="2.5" stroke-linecap="round"/>
+    </g>
+    <!-- Settings Button -->
+    <g id="hud-btn-settings" transform="translate(288, 0)" filter="url(#sticker)">
+      <circle cx="34" cy="34" r="32" fill="url(#grad-timber)" stroke="#231A15" stroke-width="3.5"/>
+      <circle cx="34" cy="34" r="24" fill="url(#grad-parchment)" stroke="#231A15" stroke-width="2"/>
+      <circle cx="34" cy="34" r="9" fill="none" stroke="#231A15" stroke-width="5"/>
+      <g stroke="#231A15" stroke-width="4.5" stroke-linecap="round">
+        <line x1="34" y1="19" x2="34" y2="23"/>
+        <line x1="34" y1="45" x2="34" y2="49"/>
+        <line x1="19" y1="34" x2="23" y2="34"/>
+        <line x1="45" y1="34" x2="49" y2="34"/>
+        <line x1="23.5" y1="23.5" x2="26.5" y2="26.5"/>
+        <line x1="41.5" y1="41.5" x2="44.5" y2="44.5"/>
+        <line x1="44.5" y1="23.5" x2="41.5" y2="26.5"/>
+        <line x1="26.5" y1="41.5" x2="23.5" y2="44.5"/>
+      </g>
+    </g>
+  </g>
+
+  <!-- ===================================================================== -->
+  <!-- ROW 2: UNIT SUMMON CARDS & CASTLE ABILITIES                           -->
+  <!-- ===================================================================== -->
+  <g id="sheet-guides-row2">
+    <text x="48" y="348" class="section-label">02 // UNIT DEPLOYMENT DECK (READY / SELECTED / COOLDOWN / LOCKED) &amp; SPECIAL ABILITIES</text>
+    <text x="1552" y="348" text-anchor="end" class="id-tag">#hud-card-infantry  •  #hud-card-archer  •  #hud-card-mage  •  #hud-card-cannon  •  #hud-abilities</text>
+  </g>
+
+  <!-- 2A. UNIT DEPLOYMENT DECK -->
+  <g id="hud-unit-deck" transform="translate(54, 372)">
+    <!-- CARD 1: RED MUSHROOM INFANTRY (READY) -->
+    <g id="hud-card-infantry" transform="translate(0, 0)" filter="url(#sticker)">
+      <rect x="0" y="0" width="174" height="182" rx="18" fill="url(#grad-timber)" stroke="#231A15" stroke-width="3.5"/>
+      <rect x="9" y="9" width="156" height="164" rx="12" fill="url(#grad-parchment)" stroke="#231A15" stroke-width="2.2"/>
+      <!-- Header Band -->
+      <path d="M 10 21 A 11 11 0 0 1 21 10 L 153 10 A 11 11 0 0 1 164 21 L 164 38 L 10 38 Z" fill="url(#grad-crimson)" stroke="#231A15" stroke-width="2"/>
+      <text x="87" y="29" text-anchor="middle" class="font-display" font-size="13.5" fill="#FAF6EE">INFANTRY</text>
+      <!-- Hotkey Pill -->
+      <rect x="-4" y="-6" width="28" height="28" rx="8" fill="#231A15" stroke="#FAF6EE" stroke-width="2"/>
+      <text x="10" y="13" text-anchor="middle" class="font-mono" font-size="14" fill="#FAF6EE">1</text>
+      <!-- Vector Portrait: Red Mushroom Knight -->
+      <g transform="translate(87, 94)">
+        <ellipse cx="0" cy="30" rx="34" ry="8" fill="#C9B086"/>
+        <!-- Pitchfork -->
+        <line x1="26" y1="28" x2="30" y2="-22" stroke="#5A3A26" stroke-width="4" stroke-linecap="round"/>
+        <path d="M 22 -18 L 22 -30 M 30 -18 L 30 -32 M 38 -18 L 38 -30 M 22 -18 L 38 -18" fill="none" stroke="#8E9298" stroke-width="3" stroke-linecap="round"/>
+        <!-- Body -->
+        <rect x="-15" y="2" width="30" height="26" rx="10" fill="#EED2A8" stroke="#231A15" stroke-width="2.8"/>
+        <!-- Dark eye mask -->
+        <rect x="-12" y="4" width="24" height="9" rx="4" fill="#231A15"/>
+        <circle cx="-5" cy="8.5" r="2.2" fill="#FAF6EE"/>
+        <circle cx="5" cy="8.5" r="2.2" fill="#FAF6EE"/>
+        <!-- Red Mushroom Cap -->
+        <path d="M -30 4 C -30 -32, 30 -32, 30 4 Z" fill="url(#grad-crimson)" stroke="#231A15" stroke-width="3"/>
+        <circle cx="-13" cy="-12" r="5" fill="#FAF6EE"/>
+        <circle cx="8" cy="-16" r="4" fill="#FAF6EE"/>
+        <circle cx="16" cy="-4" r="3.5" fill="#FAF6EE"/>
+        <!-- Wooden Shield -->
+        <path d="M -29 8 L -11 8 L -11 22 C -11 29, -20 33, -20 33 C -20 33, -29 29, -29 22 Z" fill="url(#grad-crimson)" stroke="#231A15" stroke-width="2.5"/>
+        <path d="M -20 12 L -20 27 M -25 18 L -15 18" stroke="#F2E3C6" stroke-width="2.2" stroke-linecap="round"/>
+      </g>
+      <!-- Cost Pill -->
+      <rect x="42" y="138" width="90" height="28" rx="14" fill="url(#grad-amber)" stroke="#231A15" stroke-width="2.5"/>
+      <circle cx="57" cy="152" r="8" fill="#FAF6EE" stroke="#231A15" stroke-width="1.8"/>
+      <text x="57" y="156" text-anchor="middle" class="font-display" font-size="10" fill="#5A3A26">S</text>
+      <text x="97" y="158" text-anchor="middle" class="font-display" font-size="16" fill="#231A15">50</text>
+    </g>
+
+    <!-- CARD 2: GREEN MUSHROOM ARCHER (READY) -->
+    <g id="hud-card-archer" transform="translate(204, 0)" filter="url(#sticker)">
+      <rect x="0" y="0" width="174" height="182" rx="18" fill="url(#grad-timber)" stroke="#231A15" stroke-width="3.5"/>
+      <rect x="9" y="9" width="156" height="164" rx="12" fill="url(#grad-parchment)" stroke="#231A15" stroke-width="2.2"/>
+      <path d="M 10 21 A 11 11 0 0 1 21 10 L 153 10 A 11 11 0 0 1 164 21 L 164 38 L 10 38 Z" fill="url(#grad-emerald)" stroke="#231A15" stroke-width="2"/>
+      <text x="87" y="29" text-anchor="middle" class="font-display" font-size="13.5" fill="#FAF6EE">ARCHER</text>
+      <rect x="-4" y="-6" width="28" height="28" rx="8" fill="#231A15" stroke="#FAF6EE" stroke-width="2"/>
+      <text x="10" y="13" text-anchor="middle" class="font-mono" font-size="14" fill="#FAF6EE">2</text>
+      <!-- Vector Portrait: Green Mushroom Archer -->
+      <g transform="translate(87, 94)">
+        <ellipse cx="0" cy="30" rx="34" ry="8" fill="#C9B086"/>
+        <!-- Body -->
+        <rect x="-15" y="2" width="30" height="26" rx="10" fill="#EED2A8" stroke="#231A15" stroke-width="2.8"/>
+        <rect x="-12" y="4" width="24" height="9" rx="4" fill="#231A15"/>
+        <circle cx="-5" cy="8.5" r="2.2" fill="#FAF6EE"/>
+        <circle cx="5" cy="8.5" r="2.2" fill="#FAF6EE"/>
+        <!-- Green Mushroom Cap -->
+        <path d="M -30 4 C -30 -32, 30 -32, 30 4 Z" fill="url(#grad-emerald)" stroke="#231A15" stroke-width="3"/>
+        <circle cx="-12" cy="-12" r="5" fill="#FAF6EE"/>
+        <circle cx="9" cy="-15" r="4" fill="#FAF6EE"/>
+        <circle cx="16" cy="-4" r="3.5" fill="#FAF6EE"/>
+        <!-- Bow & Arrow -->
+        <path d="M 24 -8 C 40 2, 40 20, 24 30" fill="none" stroke="#7C5338" stroke-width="4.2" stroke-linecap="round"/>
+        <line x1="24" y1="-7" x2="24" y2="29" stroke="#FAF6EE" stroke-width="1.5"/>
+        <line x1="18" y1="11" x2="42" y2="11" stroke="#231A15" stroke-width="2.5" stroke-linecap="round"/>
+        <path d="M 38 6 L 46 11 L 38 16 Z" fill="#D94B38" stroke="#231A15" stroke-width="1.4"/>
+      </g>
+      <rect x="42" y="138" width="90" height="28" rx="14" fill="url(#grad-amber)" stroke="#231A15" stroke-width="2.5"/>
+      <circle cx="57" cy="152" r="8" fill="#FAF6EE" stroke="#231A15" stroke-width="1.8"/>
+      <text x="57" y="156" text-anchor="middle" class="font-display" font-size="10" fill="#5A3A26">S</text>
+      <text x="97" y="158" text-anchor="middle" class="font-display" font-size="16" fill="#231A15">75</text>
+    </g>
+
+    <!-- CARD 3: PURPLE MUSHROOM MAGE (SELECTED / ACTIVE STATE) -->
+    <g id="hud-card-mage" transform="translate(408, -6)" filter="url(#amber-glow)">
+      <g filter="url(#sticker)">
+        <rect x="0" y="0" width="174" height="182" rx="18" fill="url(#grad-amber)" stroke="#231A15" stroke-width="3.5"/>
+        <rect x="9" y="9" width="156" height="164" rx="12" fill="url(#grad-parchment)" stroke="#231A15" stroke-width="2.2"/>
+        <path d="M 10 21 A 11 11 0 0 1 21 10 L 153 10 A 11 11 0 0 1 164 21 L 164 38 L 10 38 Z" fill="url(#grad-violet)" stroke="#231A15" stroke-width="2"/>
+        <text x="87" y="29" text-anchor="middle" class="font-display" font-size="13.5" fill="#FAF6EE">MAGE</text>
+        <rect x="-4" y="-6" width="28" height="28" rx="8" fill="#E5A93C" stroke="#231A15" stroke-width="2.2"/>
+        <text x="10" y="13" text-anchor="middle" class="font-mono" font-size="14" fill="#231A15">3</text>
+        <!-- Vector Portrait: Purple Mushroom Mage -->
+        <g transform="translate(87, 94)">
+          <ellipse cx="0" cy="30" rx="34" ry="8" fill="#C9B086"/>
+          <!-- Wizard Staff -->
+          <line x1="27" y1="28" x2="27" y2="-20" stroke="#5A3A26" stroke-width="4.2" stroke-linecap="round"/>
+          <circle cx="27" cy="-24" r="8" fill="#F4C158" stroke="#231A15" stroke-width="2.2"/>
+          <circle cx="25" cy="-26" r="2.5" fill="#FAF6EE"/>
+          <!-- Body -->
+          <rect x="-15" y="2" width="30" height="26" rx="10" fill="#EED2A8" stroke="#231A15" stroke-width="2.8"/>
+          <rect x="-12" y="4" width="24" height="9" rx="4" fill="#231A15"/>
+          <circle cx="-5" cy="8.5" r="2.2" fill="#F4C158"/>
+          <circle cx="5" cy="8.5" r="2.2" fill="#F4C158"/>
+          <!-- Purple Mushroom Cap (pointed wizard tint) -->
+          <path d="M -31 4 C -30 -30, 30 -30, 31 4 Z" fill="url(#grad-violet)" stroke="#231A15" stroke-width="3"/>
+          <circle cx="-13" cy="-11" r="4.8" fill="#FAF6EE"/>
+          <circle cx="8" cy="-15" r="4" fill="#FAF6EE"/>
+          <circle cx="17" cy="-4" r="3.2" fill="#FAF6EE"/>
+        </g>
+        <rect x="42" y="138" width="90" height="28" rx="14" fill="url(#grad-amber)" stroke="#231A15" stroke-width="2.5"/>
+        <circle cx="57" cy="152" r="8" fill="#FAF6EE" stroke="#231A15" stroke-width="1.8"/>
+        <text x="57" y="156" text-anchor="middle" class="font-display" font-size="10" fill="#5A3A26">S</text>
+        <text x="97" y="158" text-anchor="middle" class="font-display" font-size="16" fill="#231A15">120</text>
+      </g>
+    </g>
+
+    <!-- CARD 4: TOWER CANNON (COOLDOWN STATE) -->
+    <g id="hud-card-cannon" transform="translate(612, 0)" filter="url(#sticker)">
+      <rect x="0" y="0" width="174" height="182" rx="18" fill="url(#grad-timber)" stroke="#231A15" stroke-width="3.5"/>
+      <rect x="9" y="9" width="156" height="164" rx="12" fill="url(#grad-parchment)" stroke="#231A15" stroke-width="2.2"/>
+      <path d="M 10 21 A 11 11 0 0 1 21 10 L 153 10 A 11 11 0 0 1 164 21 L 164 38 L 10 38 Z" fill="url(#grad-stone)" stroke="#231A15" stroke-width="2"/>
+      <text x="87" y="29" text-anchor="middle" class="font-display" font-size="13.5" fill="#FAF6EE">CANNON</text>
+      <!-- Cannon Silhouette -->
+      <g transform="translate(87, 96)">
+        <rect x="-32" y="-12" width="56" height="20" rx="8" transform="rotate(-14)" fill="#52565C" stroke="#231A15" stroke-width="3"/>
+        <circle cx="-12" cy="14" r="14" fill="#7C5338" stroke="#231A15" stroke-width="3"/>
+        <circle cx="-12" cy="14" r="5" fill="#E5A93C" stroke="#231A15" stroke-width="1.8"/>
+      </g>
+      <rect x="42" y="138" width="90" height="28" rx="14" fill="url(#grad-stone)" stroke="#231A15" stroke-width="2.5"/>
+      <text x="87" y="158" text-anchor="middle" class="font-display" font-size="16" fill="#231A15">150</text>
+      <!-- Cooldown Dark Sweep Overlay -->
+      <rect x="10" y="39" width="154" height="82" fill="#231A15" fill-opacity="0.58"/>
+      <circle cx="87" cy="92" r="28" fill="#231A15" fill-opacity="0.88" stroke="#E5A93C" stroke-width="3.5"/>
+      <text x="87" y="98" text-anchor="middle" class="font-mono" font-size="17" fill="#FAF6EE">4.2s</text>
+      <rect x="-4" y="-6" width="28" height="28" rx="8" fill="#231A15" stroke="#FAF6EE" stroke-width="2"/>
+      <text x="10" y="13" text-anchor="middle" class="font-mono" font-size="14" fill="#9A9E99">4</text>
+    </g>
+
+    <!-- CARD 5: LOCKED SLOT -->
+    <g id="hud-card-locked" transform="translate(816, 0)" filter="url(#sticker)">
+      <rect x="0" y="0" width="174" height="182" rx="18" fill="url(#grad-stone)" stroke="#231A15" stroke-width="3.5"/>
+      <rect x="9" y="9" width="156" height="164" rx="12" fill="#464A4F" stroke="#231A15" stroke-width="2.2"/>
+      <!-- Padlock Icon -->
+      <g transform="translate(87, 86)">
+        <path d="M -14 -8 L -14 -20 A 14 14 0 0 1 14 -20 L 14 -8" fill="none" stroke="#C5C9CE" stroke-width="6" stroke-linecap="round"/>
+        <rect x="-22" y="-8" width="44" height="34" rx="8" fill="url(#grad-amber)" stroke="#231A15" stroke-width="3"/>
+        <circle cx="0" cy="7" r="4.5" fill="#231A15"/>
+        <path d="M -2.5 9 L 2.5 9 L 3.5 19 L -3.5 19 Z" fill="#231A15"/>
+      </g>
+      <rect x="34" y="136" width="106" height="26" rx="13" fill="#231A15"/>
+      <text x="87" y="153.5" text-anchor="middle" class="font-display" font-size="12" fill="#C8CDD3">UNLOCK WAVE 6</text>
+    </g>
+  </g>
+
+  <!-- 2B. SPECIAL ABILITY MEDALLIONS -->
+  <g id="hud-abilities" transform="translate(1108, 382)">
+    <!-- Ability 1: Arrow Volley (Ready) -->
+    <g id="hud-ability-volley" transform="translate(0, 0)" filter="url(#sticker)">
+      <circle cx="82" cy="78" r="66" fill="url(#grad-timber)" stroke="#231A15" stroke-width="3.5"/>
+      <circle cx="82" cy="78" r="56" fill="url(#grad-emerald)" stroke="#231A15" stroke-width="2.5"/>
+      <!-- 3 Diagonal Stylized Arrows -->
+      <g transform="translate(82, 78) rotate(-32)" stroke="#231A15" stroke-width="2.2">
+        <line x1="-26" y1="-16" x2="22" y2="-16" stroke="#FAF6EE" stroke-width="4" stroke-linecap="round"/>
+        <polygon points="28,-16 16,-22 18,-10" fill="#D94B38"/>
+        <line x1="-30" y1="0" x2="26" y2="0" stroke="#FAF6EE" stroke-width="4.5" stroke-linecap="round"/>
+        <polygon points="32,0 20,-7 22,7" fill="#D94B38"/>
+        <line x1="-26" y1="16" x2="22" y2="16" stroke="#FAF6EE" stroke-width="4" stroke-linecap="round"/>
+        <polygon points="28,16 16,10 18,22" fill="#D94B38"/>
+      </g>
+      <rect x="26" y="132" width="112" height="26" rx="13" fill="#231A15" stroke="#FAF6EE" stroke-width="2"/>
+      <text x="82" y="149.5" text-anchor="middle" class="font-display" font-size="12" fill="#FAF6EE">VOLLEY [SPACE]</text>
+    </g>
+
+    <!-- Ability 2: Cannon Barrage (Charging Ring) -->
+    <g id="hud-ability-cannon" transform="translate(216, 0)" filter="url(#sticker)">
+      <circle cx="82" cy="78" r="66" fill="url(#grad-timber)" stroke="#231A15" stroke-width="3.5"/>
+      <circle cx="82" cy="78" r="56" fill="url(#grad-crimson)" stroke="#231A15" stroke-width="2.5"/>
+      <!-- Radial Charge Ring (80%) -->
+      <circle cx="82" cy="78" r="61" fill="none" stroke="#F4C158" stroke-width="5.5" stroke-dasharray="306 78" stroke-linecap="round" transform="rotate(-90 82 78)"/>
+      <!-- Flaming Cannonball Icon -->
+      <g transform="translate(82, 80)">
+        <path d="M 8 -34 C 24 -26, 28 -10, 18 4 C 12 -6, 6 -4, 4 -12 C -2 -20, 4 -28, 8 -34 Z" fill="#F4C158" stroke="#231A15" stroke-width="2"/>
+        <circle cx="-4" cy="4" r="22" fill="#3B3E44" stroke="#231A15" stroke-width="3"/>
+        <circle cx="-11" cy="-3" r="5" fill="#8E9298"/>
+      </g>
+      <rect x="26" y="132" width="112" height="26" rx="13" fill="#231A15" stroke="#FAF6EE" stroke-width="2"/>
+      <text x="82" y="149.5" text-anchor="middle" class="font-display" font-size="12" fill="#F4C158">BARRAGE [Q]</text>
+    </g>
+  </g>
+
+  <!-- ===================================================================== -->
+  <!-- ROW 3: UPGRADED BATTLEFIELD MINIMAP & OVERHEAD HEALTH BARS            -->
+  <!-- ===================================================================== -->
+  <g id="sheet-guides-row3">
+    <text x="48" y="616" class="section-label">03 // UPGRADED BATTLEFIELD RADAR BAR (REPLACES NEON BAR) &amp; FLOATING UNIT / BOSS HP BARS</text>
+    <text x="1552" y="616" text-anchor="end" class="id-tag">#hud-minimap  •  #hud-hp-friendly  •  #hud-hp-enemy  •  #hud-hp-boss</text>
+  </g>
+
+  <!-- 3A. UPGRADED BATTLEFIELD MINIMAP / RADAR BAR -->
+  <g id="hud-minimap" transform="translate(54, 650)" filter="url(#sticker)">
+    <!-- Outer Timber Housing -->
+    <rect x="0" y="12" width="1020" height="76" rx="38" fill="url(#grad-timber)" stroke="#231A15" stroke-width="3.5"/>
+    <!-- Dark Slate Radar Field -->
+    <rect x="14" y="21" width="992" height="58" rx="29" fill="url(#grad-radar-track)" stroke="#231A15" stroke-width="2.5"/>
+    <!-- Subtle Dirt Lane Path Band Inside Radar -->
+    <rect x="66" y="34" width="888" height="32" rx="8" fill="url(#grad-dirt-strip)" fill-opacity="0.45"/>
+    <!-- Lane Distance Marker Ticks -->
+    <g stroke="#FAF6EE" stroke-opacity="0.14" stroke-width="1.5" stroke-dasharray="4 4">
+      <line x1="250" y1="24" x2="250" y2="76"/>
+      <line x1="510" y1="24" x2="510" y2="76"/>
+      <line x1="770" y1="24" x2="770" y2="76"/>
+    </g>
+
+    <!-- Left Endcap: Castle Base Marker -->
+    <circle cx="42" cy="50" r="24" fill="url(#grad-stone)" stroke="#231A15" stroke-width="3"/>
+    <path d="M 32 58 L 32 42 L 36 42 L 36 45 L 40 45 L 40 42 L 44 42 L 44 45 L 48 45 L 48 42 L 52 42 L 52 58 Z" fill="#FAF6EE" stroke="#231A15" stroke-width="1.8"/>
+
+    <!-- Right Endcap: Enemy Swarm Lair Marker -->
+    <circle cx="978" cy="50" r="24" fill="url(#grad-violet)" stroke="#231A15" stroke-width="3"/>
+    <ellipse cx="978" cy="51" rx="11" ry="8" fill="#FAF6EE" stroke="#231A15" stroke-width="2"/>
+    <circle cx="974" cy="50" r="1.8" fill="#231A15"/>
+    <circle cx="982" cy="50" r="1.8" fill="#231A15"/>
+
+    <!-- Camera Viewport Frame (Warm Spore Amber instead of clashing neon green) -->
+    <g id="hud-minimap-viewport">
+      <rect x="78" y="16" width="164" height="68" rx="12" fill="#E5A93C" fill-opacity="0.16" stroke="#F4C158" stroke-width="4"/>
+      <!-- Corner Bracket Accents -->
+      <path d="M 78 30 L 78 20 Q 78 16 82 16 L 96 16" fill="none" stroke="#FAF6EE" stroke-width="2.5" stroke-linecap="round"/>
+      <path d="M 224 16 L 238 16 Q 242 16 242 20 L 242 30" fill="none" stroke="#FAF6EE" stroke-width="2.5" stroke-linecap="round"/>
+      <path d="M 78 70 L 78 80 Q 78 84 82 84 L 96 84" fill="none" stroke="#FAF6EE" stroke-width="2.5" stroke-linecap="round"/>
+      <path d="M 224 84 L 238 84 Q 242 84 242 80 L 242 70" fill="none" stroke="#FAF6EE" stroke-width="2.5" stroke-linecap="round"/>
+    </g>
+
+    <!-- Friendly Unit Blips (inside camera frame — Emerald/Mint dots matching Mushroom squad) -->
+    <g fill="#73C966" stroke="#231A15" stroke-width="1.5">
+      <circle cx="132" cy="36" r="4.5"/>
+      <circle cx="132" cy="50" r="4.5"/>
+      <circle cx="132" cy="64" r="4.5"/>
+      <circle cx="150" cy="36" r="4.5"/>
+      <circle cx="150" cy="50" r="4.5"/>
+      <circle cx="150" cy="64" r="4.5"/>
+      <circle cx="168" cy="43" r="4.5"/>
+      <circle cx="168" cy="57" r="4.5"/>
+    </g>
+
+    <!-- Enemy Swarm Blips (Swarm Violet & Crimson Boss matching bug waves) -->
+    <g fill="#B37EE0" stroke="#231A15" stroke-width="1.5">
+      <circle cx="322" cy="38" r="4.5"/>
+      <circle cx="338" cy="52" r="4.5"/>
+      <circle cx="326" cy="64" r="4.5"/>
+      <circle cx="364" cy="44" r="4.5"/>
+      <circle cx="378" cy="58" r="4.5"/>
+      <circle cx="448" cy="40" r="4.5"/>
+      <circle cx="462" cy="54" r="4.5"/>
+      <circle cx="578" cy="38" r="4.5"/>
+      <circle cx="592" cy="50" r="4.5"/>
+      <circle cx="580" cy="63" r="4.5"/>
+      <circle cx="656" cy="46" r="4.5"/>
+      <circle cx="742" cy="54" r="4.5"/>
+      <circle cx="835" cy="44" r="4.5"/>
+      <circle cx="868" cy="58" r="4.5"/>
+    </g>
+    <!-- Elite / Boss Blip (Crimson with pulsing halo) -->
+    <circle cx="514" cy="50" r="13" fill="#D94B38" fill-opacity="0.32"/>
+    <circle cx="514" cy="50" r="7.5" fill="#EC624E" stroke="#FAF6EE" stroke-width="2"/>
+  </g>
+
+  <!-- 3B. OVERHEAD UNIT & BOSS HEALTH BARS -->
+  <g id="hud-health-bars" transform="translate(1112, 642)">
+    <!-- Friendly Unit Mini HP -->
+    <text x="0" y="12" class="id-tag" fill="#A9BAA6">FRIENDLY UNIT HP</text>
+    <g id="hud-hp-friendly" transform="translate(0, 20)" filter="url(#sticker-sm)">
+      <rect x="0" y="0" width="198" height="22" rx="11" fill="#231A15" stroke="#231A15" stroke-width="2"/>
+      <rect x="4" y="4" width="146" height="14" rx="7" fill="url(#grad-emerald)"/>
+      <rect x="6" y="5.5" width="142" height="4" rx="2" fill="#A6E09B" fill-opacity="0.5"/>
+    </g>
+
+    <!-- Enemy Grunt Mini HP -->
+    <text x="222" y="12" class="id-tag" fill="#A9BAA6">ENEMY UNIT HP</text>
+    <g id="hud-hp-enemy" transform="translate(222, 20)" filter="url(#sticker-sm)">
+      <rect x="0" y="0" width="212" height="22" rx="11" fill="#231A15" stroke="#231A15" stroke-width="2"/>
+      <rect x="4" y="4" width="118" height="14" rx="7" fill="url(#grad-crimson)"/>
+      <rect x="6" y="5.5" width="114" height="4" rx="2" fill="#FFA899" fill-opacity="0.45"/>
+    </g>
+
+    <!-- Boss Health Bar -->
+    <g id="hud-hp-boss" transform="translate(0, 68)" filter="url(#sticker)">
+      <rect x="26" y="12" width="408" height="48" rx="14" fill="url(#grad-violet)" stroke="#231A15" stroke-width="3.5"/>
+      <text x="64" y="28" class="font-display" font-size="11.5" fill="#F4C158">SPINY BEETLE MATRIARCH</text>
+      <text x="420" y="28" text-anchor="end" class="font-mono" font-size="11.5" fill="#FAF6EE">680 / 1000</text>
+      <rect x="62" y="34" width="358" height="18" rx="9" fill="#231A15"/>
+      <rect x="65" y="37" width="242" height="12" rx="6" fill="url(#grad-crimson)"/>
+      <rect x="67" y="38.5" width="238" height="4" rx="2" fill="#FFAA9C" fill-opacity="0.45"/>
+      <!-- Boss Beetle Emblem -->
+      <circle cx="28" cy="36" r="26" fill="url(#grad-crimson)" stroke="#231A15" stroke-width="3.5"/>
+      <ellipse cx="28" cy="38" rx="13" ry="10" fill="#7E4EA8" stroke="#231A15" stroke-width="2.2"/>
+      <path d="M 18 30 L 14 24 M 28 28 L 28 22 M 38 30 L 42 24" stroke="#FAF6EE" stroke-width="2.4" stroke-linecap="round"/>
+      <circle cx="23" cy="38" r="2" fill="#F4C158"/>
+      <circle cx="33" cy="38" r="2" fill="#F4C158"/>
+    </g>
+  </g>
+
+  <!-- ===================================================================== -->
+  <!-- ROW 4: 9-SLICE MODAL PANEL, BUTTON STATES & VECTOR ICON SET           -->
+  <!-- ===================================================================== -->
+  <g id="sheet-guides-row4">
+    <text x="48" y="838" class="section-label">04 // REUSABLE 9-SLICE UPGRADE PANEL, TACTILE BUTTON MATRIX &amp; CRISP VECTOR ICON KIT</text>
+    <text x="1552" y="838" text-anchor="end" class="id-tag">#hud-panel-9slice  •  #hud-buttons  •  #hud-icons</text>
+  </g>
+
+  <!-- 4A. 9-SLICE MODAL / UPGRADE PANEL -->
+  <g id="hud-panel-9slice" transform="translate(54, 868)" filter="url(#sticker)">
+    <!-- Outer Timber Frame -->
+    <rect x="0" y="14" width="474" height="268" rx="22" fill="url(#grad-timber)" stroke="#231A15" stroke-width="3.5"/>
+    <!-- Inner Parchment Surface -->
+    <rect x="14" y="28" width="446" height="240" rx="14" fill="url(#grad-parchment)" stroke="#231A15" stroke-width="2.4"/>
+    <!-- Corner Brass Rivets -->
+    <circle cx="11" cy="25" r="3.5" fill="#E5A93C" stroke="#231A15" stroke-width="1.5"/>
+    <circle cx="463" cy="25" r="3.5" fill="#E5A93C" stroke="#231A15" stroke-width="1.5"/>
+    <circle cx="11" cy="271" r="3.5" fill="#E5A93C" stroke="#231A15" stroke-width="1.5"/>
+    <circle cx="463" cy="271" r="3.5" fill="#E5A93C" stroke="#231A15" stroke-width="1.5"/>
+
+    <!-- Top Ribbon Header -->
+    <rect x="108" y="-2" width="258" height="42" rx="14" fill="url(#grad-crimson)" stroke="#231A15" stroke-width="3"/>
+    <text x="237" y="25" text-anchor="middle" class="font-display" font-size="18" fill="#FAF6EE">CASTLE UPGRADES</text>
+
+    <!-- Close X Sticker Button -->
+    <g id="hud-btn-close" transform="translate(432, -2)">
+      <circle cx="20" cy="20" r="20" fill="url(#grad-crimson)" stroke="#231A15" stroke-width="3"/>
+      <path d="M 13 13 L 27 27 M 27 13 L 13 27" stroke="#FAF6EE" stroke-width="3.5" stroke-linecap="round"/>
+    </g>
+
+    <!-- Sample Upgrade Item Row 1 -->
+    <g transform="translate(30, 58)">
+      <rect x="0" y="0" width="414" height="84" rx="12" fill="#E9D6B0" stroke="#A68B60" stroke-width="2"/>
+      <!-- Icon Box -->
+      <rect x="12" y="12" width="60" height="60" rx="10" fill="url(#grad-stone)" stroke="#231A15" stroke-width="2.5"/>
+      <path d="M 28 56 L 28 30 L 33 30 L 33 35 L 39 35 L 39 30 L 45 30 L 45 35 L 51 35 L 51 30 L 56 30 L 56 56 Z" fill="#FAF6EE" stroke="#231A15" stroke-width="2"/>
+      <!-- Text & Level Pips -->
+      <text x="86" y="32" class="font-display" font-size="16" fill="#231A15">STONE RAMPARTS</text>
+      <text x="86" y="51" class="font-ui" font-size="12" fill="#5A3A26">Max Castle HP +250</text>
+      <!-- Level Pips -->
+      <rect x="86" y="59" width="26" height="9" rx="4" fill="#4F8C46" stroke="#231A15" stroke-width="1.5"/>
+      <rect x="116" y="59" width="26" height="9" rx="4" fill="#4F8C46" stroke="#231A15" stroke-width="1.5"/>
+      <rect x="146" y="59" width="26" height="9" rx="4" fill="#4F8C46" stroke="#231A15" stroke-width="1.5"/>
+      <rect x="176" y="59" width="26" height="9" rx="4" fill="#B5A07D" stroke="#231A15" stroke-width="1.5"/>
+      <!-- Buy Button -->
+      <rect x="298" y="21" width="102" height="42" rx="12" fill="url(#grad-amber)" stroke="#231A15" stroke-width="2.8"/>
+      <text x="349" y="48" text-anchor="middle" class="font-display" font-size="16" fill="#231A15">200 S</text>
+    </g>
+
+    <!-- Sample Upgrade Item Row 2 -->
+    <g transform="translate(30, 158)">
+      <rect x="0" y="0" width="414" height="84" rx="12" fill="#E9D6B0" stroke="#A68B60" stroke-width="2"/>
+      <rect x="12" y="12" width="60" height="60" rx="10" fill="url(#grad-emerald)" stroke="#231A15" stroke-width="2.5"/>
+      <!-- Bow Icon -->
+      <path d="M 35 24 C 52 34, 52 50, 35 60" fill="none" stroke="#FAF6EE" stroke-width="3.5" stroke-linecap="round"/>
+      <line x1="35" y1="24" x2="35" y2="60" stroke="#231A15" stroke-width="1.8"/>
+      <line x1="25" y1="42" x2="54" y2="42" stroke="#231A15" stroke-width="2.6"/>
+      <text x="86" y="32" class="font-display" font-size="16" fill="#231A15">TOWER ARCHERS</text>
+      <text x="86" y="51" class="font-ui" font-size="12" fill="#5A3A26">Attack Speed +15%</text>
+      <rect x="86" y="59" width="26" height="9" rx="4" fill="#4F8C46" stroke="#231A15" stroke-width="1.5"/>
+      <rect x="116" y="59" width="26" height="9" rx="4" fill="#4F8C46" stroke="#231A15" stroke-width="1.5"/>
+      <rect x="146" y="59" width="26" height="9" rx="4" fill="#B5A07D" stroke="#231A15" stroke-width="1.5"/>
+      <rect x="176" y="59" width="26" height="9" rx="4" fill="#B5A07D" stroke="#231A15" stroke-width="1.5"/>
+      <rect x="298" y="21" width="102" height="42" rx="12" fill="url(#grad-emerald)" stroke="#231A15" stroke-width="2.8"/>
+      <text x="349" y="48" text-anchor="middle" class="font-display" font-size="16" fill="#FAF6EE">150 S</text>
+    </g>
+  </g>
+
+  <!-- 4B. TACTILE BUTTON STATE MATRIX -->
+  <g id="hud-buttons" transform="translate(574, 882)">
+    <!-- Row 1: Primary & Confirm -->
+    <g id="hud-btn-primary" transform="translate(0, 0)" filter="url(#sticker)">
+      <rect x="0" y="0" width="224" height="62" rx="16" fill="url(#grad-crimson)" stroke="#231A15" stroke-width="3.5"/>
+      <rect x="8" y="6" width="208" height="16" rx="8" fill="#FFFFFF" fill-opacity="0.22"/>
+      <text x="112" y="39" text-anchor="middle" class="font-display" font-size="19" fill="#FAF6EE" stroke="#231A15" stroke-width="2.5" paint-order="stroke">DEPLOY SQUAD</text>
+    </g>
+
+    <g id="hud-btn-confirm" transform="translate(254, 0)" filter="url(#sticker)">
+      <rect x="0" y="0" width="224" height="62" rx="16" fill="url(#grad-emerald)" stroke="#231A15" stroke-width="3.5"/>
+      <rect x="8" y="6" width="208" height="16" rx="8" fill="#FFFFFF" fill-opacity="0.22"/>
+      <text x="112" y="39" text-anchor="middle" class="font-display" font-size="19" fill="#FAF6EE" stroke="#231A15" stroke-width="2.5" paint-order="stroke">UPGRADE</text>
+    </g>
+
+    <!-- Row 2: Accent & Magic -->
+    <g id="hud-btn-accent" transform="translate(0, 96)" filter="url(#sticker)">
+      <rect x="0" y="0" width="224" height="62" rx="16" fill="url(#grad-amber)" stroke="#231A15" stroke-width="3.5"/>
+      <rect x="8" y="6" width="208" height="16" rx="8" fill="#FFFFFF" fill-opacity="0.28"/>
+      <text x="112" y="39" text-anchor="middle" class="font-display" font-size="19" fill="#231A15">NEXT WAVE</text>
+    </g>
+
+    <g id="hud-btn-magic" transform="translate(254, 96)" filter="url(#sticker)">
+      <rect x="0" y="0" width="224" height="62" rx="16" fill="url(#grad-violet)" stroke="#231A15" stroke-width="3.5"/>
+      <rect x="8" y="6" width="208" height="16" rx="8" fill="#FFFFFF" fill-opacity="0.22"/>
+      <text x="112" y="39" text-anchor="middle" class="font-display" font-size="19" fill="#FAF6EE" stroke="#231A15" stroke-width="2.5" paint-order="stroke">CAST SPELL</text>
+    </g>
+
+    <!-- Row 3: Secondary Parchment & Disabled Stone -->
+    <g id="hud-btn-secondary" transform="translate(0, 192)" filter="url(#sticker)">
+      <rect x="0" y="0" width="224" height="62" rx="16" fill="url(#grad-parchment)" stroke="#231A15" stroke-width="3.5"/>
+      <rect x="6" y="6" width="212" height="50" rx="11" fill="none" stroke="#C5A97C" stroke-width="2"/>
+      <text x="112" y="39" text-anchor="middle" class="font-display" font-size="19" fill="#231A15">OPTIONS</text>
+    </g>
+
+    <g id="hud-btn-disabled" transform="translate(254, 192)" filter="url(#sticker)">
+      <rect x="0" y="0" width="224" height="62" rx="16" fill="url(#grad-stone)" stroke="#231A15" stroke-width="3.5"/>
+      <text x="112" y="39" text-anchor="middle" class="font-display" font-size="19" fill="#3D4045">DISABLED</text>
+    </g>
+  </g>
+
+  <!-- 4C. CRISP VECTOR ICON KIT (4x2 GRID) -->
+  <g id="hud-icons" transform="translate(1108, 880)">
+    <!-- Icon 1: Spore Coin -->
+    <g id="icon-coin" transform="translate(0, 0)" filter="url(#sticker-sm)">
+      <rect x="0" y="0" width="92" height="92" rx="18" fill="url(#grad-timber-dark)" stroke="#231A15" stroke-width="3"/>
+      <circle cx="46" cy="46" r="28" fill="url(#grad-amber)" stroke="#231A15" stroke-width="3"/>
+      <circle cx="46" cy="46" r="19" fill="none" stroke="#FAF6EE" stroke-width="2" stroke-dasharray="4 3"/>
+      <text x="46" y="54" text-anchor="middle" class="font-display" font-size="24" fill="#5A3A26">S</text>
+    </g>
+
+    <!-- Icon 2: Shield -->
+    <g id="icon-shield" transform="translate(114, 0)" filter="url(#sticker-sm)">
+      <rect x="0" y="0" width="92" height="92" rx="18" fill="url(#grad-timber-dark)" stroke="#231A15" stroke-width="3"/>
+      <path d="M 24 22 L 68 22 L 68 48 C 68 64, 46 74, 46 74 C 46 74, 24 64, 24 48 Z" fill="url(#grad-crimson)" stroke="#231A15" stroke-width="3" stroke-linejoin="round"/>
+      <path d="M 46 30 L 46 62 M 34 44 L 58 44" stroke="#F2E3C6" stroke-width="4.5" stroke-linecap="round"/>
+    </g>
+
+    <!-- Icon 3: Pitchfork / Trident -->
+    <g id="icon-pitchfork" transform="translate(228, 0)" filter="url(#sticker-sm)">
+      <rect x="0" y="0" width="92" height="92" rx="18" fill="url(#grad-timber-dark)" stroke="#231A15" stroke-width="3"/>
+      <g transform="translate(46, 46) rotate(35)">
+        <line x1="0" y1="30" x2="0" y2="-8" stroke="#E3CCA2" stroke-width="5.5" stroke-linecap="round"/>
+        <path d="M -14 -8 L -14 -26 M 0 -8 L 0 -30 M 14 -8 L 14 -26 M -14 -8 L 14 -8" fill="none" stroke="#FAF6EE" stroke-width="4.5" stroke-linecap="round"/>
+      </g>
+    </g>
+
+    <!-- Icon 4: Bow & Arrow -->
+    <g id="icon-bow" transform="translate(342, 0)" filter="url(#sticker-sm)">
+      <rect x="0" y="0" width="92" height="92" rx="18" fill="url(#grad-timber-dark)" stroke="#231A15" stroke-width="3"/>
+      <path d="M 32 18 C 64 30, 64 62, 32 74" fill="none" stroke="#E5A93C" stroke-width="5.5" stroke-linecap="round"/>
+      <line x1="32" y1="19" x2="32" y2="73" stroke="#FAF6EE" stroke-width="2"/>
+      <line x1="20" y1="46" x2="66" y2="46" stroke="#FAF6EE" stroke-width="3.5" stroke-linecap="round"/>
+      <polygon points="73,46 60,38 62,54" fill="#68AD5D" stroke="#231A15" stroke-width="2"/>
+    </g>
+
+    <!-- Icon 5: Mage Staff -->
+    <g id="icon-staff" transform="translate(0, 122)" filter="url(#sticker-sm)">
+      <rect x="0" y="0" width="92" height="92" rx="18" fill="url(#grad-timber-dark)" stroke="#231A15" stroke-width="3"/>
+      <g transform="translate(46, 46) rotate(32)">
+        <line x1="0" y1="32" x2="0" y2="-10" stroke="#C89E72" stroke-width="5.5" stroke-linecap="round"/>
+        <polygon points="0,-32 14,-14 0,-2 -14,-14" fill="url(#grad-violet)" stroke="#FAF6EE" stroke-width="2.5"/>
+      </g>
+    </g>
+
+    <!-- Icon 6: Cannon -->
+    <g id="icon-cannon" transform="translate(114, 122)" filter="url(#sticker-sm)">
+      <rect x="0" y="0" width="92" height="92" rx="18" fill="url(#grad-timber-dark)" stroke="#231A15" stroke-width="3"/>
+      <rect x="18" y="34" width="52" height="20" rx="8" transform="rotate(-16 44 44)" fill="url(#grad-stone)" stroke="#231A15" stroke-width="3"/>
+      <circle cx="34" cy="58" r="14" fill="url(#grad-timber)" stroke="#231A15" stroke-width="3"/>
+      <circle cx="34" cy="58" r="5" fill="#E5A93C" stroke="#231A15" stroke-width="1.8"/>
+    </g>
+
+    <!-- Icon 7: Enemy Beetle -->
+    <g id="icon-beetle" transform="translate(228, 122)" filter="url(#sticker-sm)">
+      <rect x="0" y="0" width="92" height="92" rx="18" fill="url(#grad-timber-dark)" stroke="#231A15" stroke-width="3"/>
+      <g stroke="#FAF6EE" stroke-width="3" stroke-linecap="round">
+        <line x1="22" y1="36" x2="34" y2="42"/>
+        <line x1="20" y1="50" x2="34" y2="50"/>
+        <line x1="24" y1="64" x2="36" y2="58"/>
+        <line x1="70" y1="36" x2="58" y2="42"/>
+        <line x1="72" y1="50" x2="58" y2="50"/>
+        <line x1="68" y1="64" x2="56" y2="58"/>
+      </g>
+      <ellipse cx="46" cy="50" rx="18" ry="20" fill="url(#grad-violet)" stroke="#231A15" stroke-width="3"/>
+      <path d="M 38 32 L 32 22 M 54 32 L 60 22" stroke="#FAF6EE" stroke-width="3" stroke-linecap="round"/>
+      <circle cx="40" cy="40" r="2.5" fill="#F4C158"/>
+      <circle cx="52" cy="40" r="2.5" fill="#F4C158"/>
+    </g>
+
+    <!-- Icon 8: Mastery Star -->
+    <g id="icon-star" transform="translate(342, 122)" filter="url(#sticker-sm)">
+      <rect x="0" y="0" width="92" height="92" rx="18" fill="url(#grad-timber-dark)" stroke="#231A15" stroke-width="3"/>
+      <polygon points="46,16 55,34 75,37 60,51 64,71 46,61 28,71 32,51 17,37 37,34" fill="url(#grad-amber)" stroke="#231A15" stroke-width="3" stroke-linejoin="round"/>
+    </g>
+
+    <!-- Footer caption under icons -->
+    <text x="0" y="246" class="id-tag" fill="#A9BAA6">TIP: Hide #sheet-backdrop &amp; #sheet-guides-* layers</text>
+    <text x="0" y="264" class="id-tag" fill="#8DA08A">to export clean transparent assets or reference by ID.</text>
+  </g>
+
+  <!-- ===================================================================== -->
+  <!-- ROW 5: SCREEN MODAL TEMPLATES (VICTORY / DEFEAT / PAUSE & SETTINGS)   -->
+  <!-- ===================================================================== -->
+  <g id="sheet-guides-row5">
+    <text x="48" y="1218" class="section-label">05 // SCREEN MODAL VIEWS: VICTORY OVERLAY, DEFEAT OVERLAY &amp; PAUSE / SETTINGS MODAL</text>
+    <text x="1552" y="1218" text-anchor="end" class="id-tag">#modal-victory  •  #modal-defeat  •  #modal-pause-settings</text>
+  </g>
+
+  <!-- 5A. VICTORY MODAL -->
+  <g id="modal-victory" transform="translate(54, 1244)" filter="url(#sticker)">
+    <!-- Timber Outer Frame & Parchment Body -->
+    <rect x="0" y="28" width="474" height="354" rx="24" fill="url(#grad-timber)" stroke="#231A15" stroke-width="3.5"/>
+    <rect x="14" y="42" width="446" height="326" rx="15" fill="url(#grad-parchment)" stroke="#231A15" stroke-width="2.4"/>
+    <!-- Corner Rivets -->
+    <circle cx="12" cy="40" r="3.5" fill="#E5A93C" stroke="#231A15" stroke-width="1.5"/>
+    <circle cx="462" cy="40" r="3.5" fill="#E5A93C" stroke="#231A15" stroke-width="1.5"/>
+    <circle cx="12" cy="370" r="3.5" fill="#E5A93C" stroke="#231A15" stroke-width="1.5"/>
+    <circle cx="462" cy="370" r="3.5" fill="#E5A93C" stroke="#231A15" stroke-width="1.5"/>
+
+    <!-- Victory Ribbon Banner -->
+    <path d="M 38 14 L 106 14 L 106 58 L 38 58 L 56 36 Z" fill="url(#grad-emerald)" stroke="#231A15" stroke-width="3" stroke-linejoin="round"/>
+    <path d="M 436 14 L 368 14 L 368 58 L 436 58 L 418 36 Z" fill="url(#grad-emerald)" stroke="#231A15" stroke-width="3" stroke-linejoin="round"/>
+    <rect x="88" y="0" width="298" height="52" rx="16" fill="url(#grad-emerald)" stroke="#231A15" stroke-width="3.5"/>
+    <rect x="96" y="6" width="282" height="14" rx="7" fill="#FFFFFF" fill-opacity="0.22"/>
+    <text x="237" y="34" text-anchor="middle" class="font-display" font-size="24" fill="#FAF6EE" stroke="#231A15" stroke-width="3" paint-order="stroke">STAGE VICTORY!</text>
+
+    <!-- 3 Mastery Stars Row -->
+    <g id="prop-star-row" transform="translate(112, 74)">
+      <!-- Star 1 (Filled) -->
+      <polygon points="34,8 42,24 60,26 47,38 50,56 34,47 18,56 21,38 8,26 26,24" fill="url(#grad-amber)" stroke="#231A15" stroke-width="3" stroke-linejoin="round"/>
+      <!-- Star 2 (Center, Larger, Filled) -->
+      <polygon points="125,0 135,20 158,23 141,39 145,61 125,50 105,61 109,39 92,23 115,20" fill="url(#grad-amber)" stroke="#231A15" stroke-width="3.2" stroke-linejoin="round"/>
+      <!-- Star 3 (Empty / Unearned) -->
+      <polygon points="216,8 224,24 242,26 229,38 232,56 216,47 200,56 203,38 190,26 208,24" fill="#C9B48C" stroke="#231A15" stroke-width="3" stroke-linejoin="round"/>
+    </g>
+
+    <!-- Recessed Stat Ledger -->
+    <rect x="34" y="152" width="406" height="130" rx="14" fill="#E6D2AB" stroke="#A68B60" stroke-width="2"/>
+    <text x="54" y="184" class="font-ui" font-size="14" fill="#5A3A26">WAVES CLEARED</text>
+    <text x="420" y="184" text-anchor="end" class="font-display" font-size="16" fill="#231A15">10 / 10</text>
+    <line x1="54" y1="196" x2="420" y2="196" stroke="#C5A97C" stroke-width="1.5"/>
+
+    <text x="54" y="224" class="font-ui" font-size="14" fill="#5A3A26">CASTLE INTEGRITY</text>
+    <text x="420" y="224" text-anchor="end" class="font-display" font-size="16" fill="#386832">83%</text>
+    <line x1="54" y1="236" x2="420" y2="236" stroke="#C5A97C" stroke-width="1.5"/>
+
+    <text x="54" y="264" class="font-ui" font-size="14" fill="#5A3A26">SPORE REWARD</text>
+    <text x="420" y="264" text-anchor="end" class="font-display" font-size="17" fill="#BE7F1C">+420 S</text>
+
+    <!-- Dual Action Footer -->
+    <rect x="34" y="302" width="184" height="50" rx="14" fill="url(#grad-parchment)" stroke="#231A15" stroke-width="3"/>
+    <text x="126" y="333" text-anchor="middle" class="font-display" font-size="16" fill="#231A15">REPLAY</text>
+
+    <rect x="234" y="302" width="206" height="50" rx="14" fill="url(#grad-emerald)" stroke="#231A15" stroke-width="3"/>
+    <rect x="242" y="307" width="190" height="12" rx="6" fill="#FFFFFF" fill-opacity="0.2"/>
+    <text x="337" y="333" text-anchor="middle" class="font-display" font-size="16" fill="#FAF6EE" stroke="#231A15" stroke-width="2" paint-order="stroke">NEXT STAGE</text>
+  </g>
+
+  <!-- 5B. DEFEAT MODAL -->
+  <g id="modal-defeat" transform="translate(563, 1244)" filter="url(#sticker)">
+    <!-- Stone & Dark Timber Frame -->
+    <rect x="0" y="28" width="474" height="354" rx="24" fill="url(#grad-stone)" stroke="#231A15" stroke-width="3.5"/>
+    <rect x="14" y="42" width="446" height="326" rx="15" fill="url(#grad-parchment)" stroke="#231A15" stroke-width="2.4"/>
+    <!-- Corner Rivets -->
+    <circle cx="12" cy="40" r="3.5" fill="#464A4F" stroke="#231A15" stroke-width="1.5"/>
+    <circle cx="462" cy="40" r="3.5" fill="#464A4F" stroke="#231A15" stroke-width="1.5"/>
+    <circle cx="12" cy="370" r="3.5" fill="#464A4F" stroke="#231A15" stroke-width="1.5"/>
+    <circle cx="462" cy="370" r="3.5" fill="#464A4F" stroke="#231A15" stroke-width="1.5"/>
+
+    <!-- Crimson Defeat Ribbon -->
+    <path d="M 38 14 L 106 14 L 106 58 L 38 58 L 56 36 Z" fill="url(#grad-crimson)" stroke="#231A15" stroke-width="3" stroke-linejoin="round"/>
+    <path d="M 436 14 L 368 14 L 368 58 L 436 58 L 418 36 Z" fill="url(#grad-crimson)" stroke="#231A15" stroke-width="3" stroke-linejoin="round"/>
+    <rect x="88" y="0" width="298" height="52" rx="16" fill="url(#grad-crimson)" stroke="#231A15" stroke-width="3.5"/>
+    <rect x="96" y="6" width="282" height="14" rx="7" fill="#FFFFFF" fill-opacity="0.2"/>
+    <text x="237" y="34" text-anchor="middle" class="font-display" font-size="24" fill="#FAF6EE" stroke="#231A15" stroke-width="3" paint-order="stroke">CASTLE FALLEN</text>
+
+    <!-- Swarm Emblem Medallion -->
+    <g transform="translate(237, 102)">
+      <circle cx="0" cy="0" r="34" fill="url(#grad-violet)" stroke="#231A15" stroke-width="3.2"/>
+      <ellipse cx="0" cy="3" rx="16" ry="13" fill="#FAF6EE" stroke="#231A15" stroke-width="2.5"/>
+      <path d="M -12 -9 L -18 -18 M 0 -10 L 0 -20 M 12 -9 L 18 -18" stroke="#FAF6EE" stroke-width="3" stroke-linecap="round"/>
+      <circle cx="-6" cy="2" r="2.6" fill="#231A15"/>
+      <circle cx="6" cy="2" r="2.6" fill="#231A15"/>
+    </g>
+
+    <!-- Summary Box -->
+    <rect x="34" y="152" width="406" height="74" rx="14" fill="#E6D2AB" stroke="#A68B60" stroke-width="2"/>
+    <text x="54" y="183" class="font-ui" font-size="14" fill="#5A3A26">REACHED WAVE</text>
+    <text x="420" y="183" text-anchor="end" class="font-display" font-size="16" fill="#A83222">WAVE 07 / 10</text>
+    <line x1="54" y1="194" x2="420" y2="194" stroke="#C5A97C" stroke-width="1.5"/>
+    <text x="54" y="216" class="font-ui" font-size="14" fill="#5A3A26">SWARM DEFEATED</text>
+    <text x="420" y="216" text-anchor="end" class="font-display" font-size="16" fill="#231A15">142 BUGS</text>
+
+    <!-- Tactical Tip Strip -->
+    <rect x="34" y="238" width="406" height="44" rx="12" fill="#3B291E" stroke="#231A15" stroke-width="2"/>
+    <text x="237" y="265" text-anchor="middle" class="font-ui" font-size="13" fill="#F4C158">TIP: Upgrade Stone Ramparts before Wave 7!</text>
+
+    <!-- Dual Action Footer -->
+    <rect x="34" y="302" width="184" height="50" rx="14" fill="url(#grad-parchment)" stroke="#231A15" stroke-width="3"/>
+    <text x="126" y="333" text-anchor="middle" class="font-display" font-size="16" fill="#231A15">WORLD MAP</text>
+
+    <rect x="234" y="302" width="206" height="50" rx="14" fill="url(#grad-crimson)" stroke="#231A15" stroke-width="3"/>
+    <rect x="242" y="307" width="190" height="12" rx="6" fill="#FFFFFF" fill-opacity="0.2"/>
+    <text x="337" y="333" text-anchor="middle" class="font-display" font-size="16" fill="#FAF6EE" stroke="#231A15" stroke-width="2" paint-order="stroke">RETRY STAGE</text>
+  </g>
+
+  <!-- 5C. PAUSE / SETTINGS MODAL -->
+  <g id="modal-pause-settings" transform="translate(1072, 1244)" filter="url(#sticker)">
+    <rect x="0" y="28" width="474" height="354" rx="24" fill="url(#grad-timber)" stroke="#231A15" stroke-width="3.5"/>
+    <rect x="14" y="42" width="446" height="326" rx="15" fill="url(#grad-parchment)" stroke="#231A15" stroke-width="2.4"/>
+    <!-- Header Pill -->
+    <rect x="108" y="4" width="258" height="46" rx="15" fill="url(#grad-timber-dark)" stroke="#231A15" stroke-width="3.2"/>
+    <text x="237" y="34" text-anchor="middle" class="font-display" font-size="20" fill="#FAF6EE">PAUSED &amp; AUDIO</text>
+    <!-- Close X -->
+    <circle cx="452" cy="28" r="20" fill="url(#grad-crimson)" stroke="#231A15" stroke-width="3"/>
+    <path d="M 445 21 L 459 35 M 459 21 L 445 35" stroke="#FAF6EE" stroke-width="3.5" stroke-linecap="round"/>
+
+    <!-- Reusable Slider 1: Music Volume -->
+    <g id="prop-slider-music" transform="translate(36, 74)">
+      <text x="0" y="16" class="font-display" font-size="14" fill="#231A15">MUSIC VOLUME</text>
+      <text x="402" y="16" text-anchor="end" class="font-mono" font-size="14" fill="#5A3A26">75%</text>
+      <rect x="0" y="28" width="402" height="16" rx="8" fill="#3B291E" stroke="#231A15" stroke-width="2.4"/>
+      <rect x="3" y="31" width="298" height="10" rx="5" fill="url(#grad-emerald)"/>
+      <!-- Slider Knob -->
+      <circle cx="300" cy="36" r="14" fill="url(#grad-amber)" stroke="#231A15" stroke-width="3"/>
+      <circle cx="300" cy="36" r="5" fill="#FAF6EE"/>
+    </g>
+
+    <!-- Reusable Slider 2: SFX Volume -->
+    <g id="prop-slider-sfx" transform="translate(36, 144)">
+      <text x="0" y="16" class="font-display" font-size="14" fill="#231A15">SFX VOLUME</text>
+      <text x="402" y="16" text-anchor="end" class="font-mono" font-size="14" fill="#5A3A26">55%</text>
+      <rect x="0" y="28" width="402" height="16" rx="8" fill="#3B291E" stroke="#231A15" stroke-width="2.4"/>
+      <rect x="3" y="31" width="220" height="10" rx="5" fill="url(#grad-amber)"/>
+      <circle cx="222" cy="36" r="14" fill="url(#grad-amber)" stroke="#231A15" stroke-width="3"/>
+      <circle cx="222" cy="36" r="5" fill="#FAF6EE"/>
+    </g>
+
+    <!-- Reusable Toggle Switches -->
+    <g id="prop-toggle-on" transform="translate(36, 214)">
+      <text x="0" y="22" class="font-display" font-size="14" fill="#231A15">DAMAGE NUMBERS</text>
+      <rect x="328" y="2" width="74" height="32" rx="16" fill="url(#grad-emerald)" stroke="#231A15" stroke-width="2.6"/>
+      <circle cx="385" cy="18" r="11" fill="#FAF6EE" stroke="#231A15" stroke-width="2.2"/>
+      <text x="352" y="22" text-anchor="middle" class="font-display" font-size="10.5" fill="#FAF6EE">ON</text>
+    </g>
+
+    <g id="prop-toggle-off" transform="translate(36, 256)">
+      <text x="0" y="22" class="font-display" font-size="14" fill="#231A15">AUTO-START WAVES</text>
+      <rect x="328" y="2" width="74" height="32" rx="16" fill="url(#grad-stone)" stroke="#231A15" stroke-width="2.6"/>
+      <circle cx="345" cy="18" r="11" fill="#FAF6EE" stroke="#231A15" stroke-width="2.2"/>
+      <text x="378" y="22" text-anchor="middle" class="font-display" font-size="10.5" fill="#231A15">OFF</text>
+    </g>
+
+    <!-- Footer Buttons -->
+    <rect x="34" y="302" width="184" height="50" rx="14" fill="url(#grad-parchment)" stroke="#231A15" stroke-width="3"/>
+    <text x="126" y="333" text-anchor="middle" class="font-display" font-size="16" fill="#231A15">QUIT TO MAP</text>
+
+    <rect x="234" y="302" width="206" height="50" rx="14" fill="url(#grad-emerald)" stroke="#231A15" stroke-width="3"/>
+    <rect x="242" y="307" width="190" height="12" rx="6" fill="#FFFFFF" fill-opacity="0.2"/>
+    <text x="337" y="333" text-anchor="middle" class="font-display" font-size="16" fill="#FAF6EE" stroke="#231A15" stroke-width="2" paint-order="stroke">RESUME</text>
+  </g>
+
+  <!-- ===================================================================== -->
+  <!-- ROW 6: REUSABLE MODAL PROPS, DIALOGUE, TOOLTIPS, TABS & WIDGETS       -->
+  <!-- ===================================================================== -->
+  <g id="sheet-guides-row6">
+    <text x="48" y="1698" class="section-label">06 // REUSABLE MODAL PROPS: NPC DIALOGUE, CONFIRM POPUP, TOOLTIP, TABS, BANNERS &amp; FORM CONTROLS</text>
+    <text x="1552" y="1698" text-anchor="end" class="id-tag">#prop-dialogue-box  •  #prop-confirm-popup  •  #prop-tooltip-card  •  #prop-tabs  •  #prop-ribbons  •  #prop-form-widgets</text>
+  </g>
+
+  <!-- 6A. NPC / TUTORIAL DIALOGUE BOX -->
+  <g id="prop-dialogue-box" transform="translate(54, 1728)" filter="url(#sticker)">
+    <!-- Parchment Speech Box -->
+    <rect x="52" y="18" width="548" height="128" rx="20" fill="url(#grad-timber)" stroke="#231A15" stroke-width="3.5"/>
+    <rect x="64" y="30" width="524" height="104" rx="12" fill="url(#grad-parchment)" stroke="#231A15" stroke-width="2.2"/>
+    <!-- Speaker Name Plate -->
+    <rect x="116" y="0" width="184" height="32" rx="10" fill="url(#grad-crimson)" stroke="#231A15" stroke-width="2.8"/>
+    <text x="208" y="21" text-anchor="middle" class="font-display" font-size="14" fill="#FAF6EE">CAPTAIN MOREL</text>
+    <!-- Dialogue Text -->
+    <text x="128" y="64" class="font-ui" font-size="14.5" fill="#231A15">"Spiny Beetles ahead! Hold the center lane with</text>
+    <text x="128" y="88" class="font-ui" font-size="14.5" fill="#231A15">Red Infantry while our Archers volley from the wall."</text>
+    <!-- Continue Prompt -->
+    <rect x="466" y="102" width="106" height="22" rx="11" fill="#231A15"/>
+    <text x="519" y="117" text-anchor="middle" class="font-mono" font-size="11" fill="#F4C158">NEXT  ▼</text>
+    <!-- Overlapping Commander Portrait Medallion -->
+    <circle cx="56" cy="82" r="52" fill="url(#grad-amber)" stroke="#231A15" stroke-width="3.5"/>
+    <circle cx="56" cy="82" r="43" fill="#E6D2AB" stroke="#231A15" stroke-width="2.2"/>
+    <!-- Commander Red Mushroom Cap Bust -->
+    <g transform="translate(56, 86)">
+      <rect x="-15" y="2" width="30" height="24" rx="9" fill="#EED2A8" stroke="#231A15" stroke-width="2.8"/>
+      <rect x="-12" y="4" width="24" height="9" rx="4" fill="#231A15"/>
+      <circle cx="-5" cy="8.5" r="2.2" fill="#FAF6EE"/>
+      <circle cx="5" cy="8.5" r="2.2" fill="#FAF6EE"/>
+      <path d="M -31 4 C -31 -32, 31 -32, 31 4 Z" fill="url(#grad-crimson)" stroke="#231A15" stroke-width="3"/>
+      <circle cx="-13" cy="-12" r="4.8" fill="#FAF6EE"/>
+      <circle cx="10" cy="-14" r="4" fill="#FAF6EE"/>
+      <!-- Gold Commander Band -->
+      <rect x="-26" y="-1" width="52" height="5" rx="2.5" fill="#F4C158" stroke="#231A15" stroke-width="1.5"/>
+    </g>
+  </g>
+
+  <!-- 6B. COMPACT CONFIRMATION POPUP -->
+  <g id="prop-confirm-popup" transform="translate(54, 1906)" filter="url(#sticker)">
+    <rect x="0" y="0" width="332" height="176" rx="20" fill="url(#grad-timber)" stroke="#231A15" stroke-width="3.5"/>
+    <rect x="12" y="12" width="308" height="152" rx="12" fill="url(#grad-parchment)" stroke="#231A15" stroke-width="2.2"/>
+    <text x="166" y="46" text-anchor="middle" class="font-display" font-size="18" fill="#231A15">ABANDON WAVE?</text>
+    <text x="166" y="72" text-anchor="middle" class="font-ui" font-size="13" fill="#5A3A26">Unsaved wave progress will be lost.</text>
+    <line x1="30" y1="90" x2="302" y2="90" stroke="#C5A97C" stroke-width="1.5"/>
+    <rect x="28" y="106" width="128" height="42" rx="12" fill="url(#grad-stone)" stroke="#231A15" stroke-width="2.8"/>
+    <text x="92" y="132" text-anchor="middle" class="font-display" font-size="14.5" fill="#FAF6EE">CANCEL</text>
+    <rect x="176" y="106" width="128" height="42" rx="12" fill="url(#grad-crimson)" stroke="#231A15" stroke-width="2.8"/>
+    <text x="240" y="132" text-anchor="middle" class="font-display" font-size="14.5" fill="#FAF6EE">CONFIRM</text>
+  </g>
+
+  <!-- 6C. HOVER TOOLTIP CARD -->
+  <g id="prop-tooltip-card" transform="translate(414, 1906)" filter="url(#sticker)">
+    <!-- Pointer Tail on Left -->
+    <polygon points="0,42 18,30 18,54" fill="#362318" stroke="#231A15" stroke-width="3" stroke-linejoin="round"/>
+    <rect x="14" y="0" width="246" height="176" rx="16" fill="url(#grad-timber-dark)" stroke="#231A15" stroke-width="3.2"/>
+    <text x="30" y="30" class="font-display" font-size="15.5" fill="#F4C158">PURPLE MAGE</text>
+    <rect x="184" y="13" width="60" height="22" rx="11" fill="url(#grad-amber)" stroke="#231A15" stroke-width="1.8"/>
+    <text x="214" y="28.5" text-anchor="middle" class="font-display" font-size="12" fill="#231A15">120 S</text>
+    <text x="30" y="50" class="font-ui" font-size="11.5" fill="#D8CCB8">AoE spore blast • Slows bugs</text>
+    <line x1="30" y1="62" x2="244" y2="62" stroke="#6B4D3A" stroke-width="1.5"/>
+    <!-- Stat Bars -->
+    <text x="30" y="84" class="font-mono" font-size="11.5" fill="#FAF6EE">DMG</text>
+    <rect x="68" y="74" width="174" height="12" rx="6" fill="#231A15"/>
+    <rect x="70" y="76" width="142" height="8" rx="4" fill="url(#grad-crimson)"/>
+
+    <text x="30" y="110" class="font-mono" font-size="11.5" fill="#FAF6EE">RNG</text>
+    <rect x="68" y="100" width="174" height="12" rx="6" fill="#231A15"/>
+    <rect x="70" y="102" width="154" height="8" rx="4" fill="url(#grad-violet)"/>
+
+    <text x="30" y="136" class="font-mono" font-size="11.5" fill="#FAF6EE">SPD</text>
+    <rect x="68" y="126" width="174" height="12" rx="6" fill="#231A15"/>
+    <rect x="70" y="128" width="94" height="8" rx="4" fill="url(#grad-emerald)"/>
+
+    <rect x="30" y="148" width="96" height="18" rx="9" fill="#7E4EA8"/>
+    <text x="78" y="160.5" text-anchor="middle" class="font-display" font-size="10" fill="#FAF6EE">MAGIC SPLASH</text>
+  </g>
+
+  <!-- 6D. MODAL TABS + ANNOUNCEMENT RIBBONS -->
+  <g id="prop-tabs-and-ribbons" transform="translate(702, 1724)">
+    <!-- Reusable Modal Folder Tabs -->
+    <g id="prop-tabs" filter="url(#sticker-sm)">
+      <!-- Active Tab -->
+      <path d="M 0 44 L 0 14 A 12 12 0 0 1 12 2 L 138 2 A 12 12 0 0 1 150 14 L 150 44 Z" fill="url(#grad-parchment)" stroke="#231A15" stroke-width="3"/>
+      <text x="75" y="29" text-anchor="middle" class="font-display" font-size="14.5" fill="#231A15">UNITS</text>
+      <!-- Inactive Tab 2 -->
+      <path d="M 158 44 L 158 16 A 12 12 0 0 1 170 4 L 296 4 A 12 12 0 0 1 308 16 L 308 44 Z" fill="url(#grad-timber)" stroke="#231A15" stroke-width="3"/>
+      <text x="233" y="30" text-anchor="middle" class="font-display" font-size="14.5" fill="#F2E3C6">CASTLE</text>
+      <!-- Inactive Tab 3 with Badge -->
+      <path d="M 316 44 L 316 16 A 12 12 0 0 1 328 4 L 454 4 A 12 12 0 0 1 466 16 L 466 44 Z" fill="url(#grad-timber)" stroke="#231A15" stroke-width="3"/>
+      <text x="391" y="30" text-anchor="middle" class="font-display" font-size="14.5" fill="#F2E3C6">SPELLS</text>
+      <circle cx="456" cy="8" r="12" fill="url(#grad-crimson)" stroke="#231A15" stroke-width="2.2"/>
+      <text x="456" y="12.5" text-anchor="middle" class="font-display" font-size="11" fill="#FAF6EE">2</text>
+      <!-- Tab Shelf Base Strip -->
+      <rect x="0" y="40" width="484" height="12" rx="4" fill="url(#grad-parchment)" stroke="#231A15" stroke-width="2.5"/>
+    </g>
+
+    <!-- Announcement Ribbon 1: Wave Cleared -->
+    <g id="prop-ribbon-wave" transform="translate(0, 78)" filter="url(#sticker)">
+      <path d="M 0 12 L 48 12 L 48 52 L 0 52 L 16 32 Z" fill="url(#grad-amber)" stroke="#231A15" stroke-width="3" stroke-linejoin="round"/>
+      <path d="M 484 12 L 436 12 L 436 52 L 484 52 L 468 32 Z" fill="url(#grad-amber)" stroke="#231A15" stroke-width="3" stroke-linejoin="round"/>
+      <rect x="34" y="2" width="416" height="48" rx="14" fill="url(#grad-emerald)" stroke="#231A15" stroke-width="3.2"/>
+      <text x="242" y="33" text-anchor="middle" class="font-display" font-size="20" fill="#FAF6EE" stroke="#231A15" stroke-width="2.6" paint-order="stroke">WAVE 04 CLEARED!  +120 S</text>
+    </g>
+
+    <!-- Announcement Ribbon 2: Boss Warning -->
+    <g id="prop-ribbon-boss" transform="translate(0, 152)" filter="url(#sticker)">
+      <path d="M 0 12 L 48 12 L 48 52 L 0 52 L 16 32 Z" fill="url(#grad-crimson)" stroke="#231A15" stroke-width="3" stroke-linejoin="round"/>
+      <path d="M 484 12 L 436 12 L 436 52 L 484 52 L 468 32 Z" fill="url(#grad-crimson)" stroke="#231A15" stroke-width="3" stroke-linejoin="round"/>
+      <rect x="34" y="2" width="416" height="48" rx="14" fill="url(#grad-violet)" stroke="#231A15" stroke-width="3.2"/>
+      <text x="242" y="33" text-anchor="middle" class="font-display" font-size="20" fill="#F4C158" stroke="#231A15" stroke-width="2.6" paint-order="stroke">⚠  BOSS APPROACHING  ⚠</text>
+    </g>
+
+    <!-- Decorative Parchment Divider -->
+    <g id="prop-divider" transform="translate(0, 232)">
+      <line x1="10" y1="16" x2="210" y2="16" stroke="#A68B60" stroke-width="3" stroke-linecap="round"/>
+      <line x1="274" y1="16" x2="474" y2="16" stroke="#A68B60" stroke-width="3" stroke-linecap="round"/>
+      <!-- Center Mushroom Cap Flourish -->
+      <path d="M 224 20 C 224 4, 260 4, 260 20 Z" fill="url(#grad-crimson)" stroke="#231A15" stroke-width="2.4"/>
+      <circle cx="235" cy="13" r="2.5" fill="#FAF6EE"/>
+      <circle cx="247" cy="11" r="2.2" fill="#FAF6EE"/>
+      <rect x="236" y="20" width="12" height="7" rx="3" fill="#EED2A8" stroke="#231A15" stroke-width="2"/>
+    </g>
+
+    <!-- Notification Badges Row -->
+    <g id="prop-badges" transform="translate(0, 282)" filter="url(#sticker-sm)">
+      <rect x="0" y="0" width="84" height="32" rx="16" fill="url(#grad-crimson)" stroke="#231A15" stroke-width="2.6"/>
+      <text x="42" y="21" text-anchor="middle" class="font-display" font-size="13" fill="#FAF6EE">NEW!</text>
+
+      <rect x="104" y="0" width="106" height="32" rx="16" fill="url(#grad-amber)" stroke="#231A15" stroke-width="2.6"/>
+      <text x="157" y="21" text-anchor="middle" class="font-display" font-size="13" fill="#231A15">UPGRADE</text>
+
+      <rect x="230" y="0" width="96" height="32" rx="16" fill="url(#grad-emerald)" stroke="#231A15" stroke-width="2.6"/>
+      <text x="278" y="21" text-anchor="middle" class="font-display" font-size="13" fill="#FAF6EE">EQUIPPED</text>
+
+      <rect x="346" y="0" width="138" height="32" rx="16" fill="url(#grad-violet)" stroke="#231A15" stroke-width="2.6"/>
+      <text x="415" y="21" text-anchor="middle" class="font-display" font-size="13" fill="#FAF6EE">ELITE WAVE</text>
+    </g>
+  </g>
+
+  <!-- 6E. FORM CONTROLS: CHECKBOXES, RADIOS, STEPPER & SCROLLBAR -->
+  <g id="prop-form-widgets" transform="translate(1224, 1726)">
+    <!-- Checkboxes (Checked & Unchecked) -->
+    <g id="prop-checkboxes" transform="translate(0, 4)" filter="url(#sticker-sm)">
+      <rect x="0" y="0" width="40" height="40" rx="10" fill="url(#grad-emerald)" stroke="#231A15" stroke-width="3"/>
+      <path d="M 10 21 L 17 28 L 31 12" fill="none" stroke="#FAF6EE" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <rect x="58" y="0" width="40" height="40" rx="10" fill="url(#grad-parchment)" stroke="#231A15" stroke-width="3"/>
+    </g>
+
+    <!-- Radio Buttons (Selected & Unselected) -->
+    <g id="prop-radios" transform="translate(132, 4)" filter="url(#sticker-sm)">
+      <circle cx="20" cy="20" r="20" fill="url(#grad-parchment)" stroke="#231A15" stroke-width="3"/>
+      <circle cx="20" cy="20" r="10" fill="url(#grad-amber)" stroke="#231A15" stroke-width="2.4"/>
+      <circle cx="78" cy="20" r="20" fill="url(#grad-parchment)" stroke="#231A15" stroke-width="3"/>
+    </g>
+
+    <!-- Quantity Stepper (- 05 +) -->
+    <g id="prop-stepper" transform="translate(0, 74)" filter="url(#sticker-sm)">
+      <rect x="0" y="0" width="230" height="48" rx="14" fill="url(#grad-parchment)" stroke="#231A15" stroke-width="3"/>
+      <rect x="4" y="4" width="44" height="40" rx="10" fill="url(#grad-crimson)" stroke="#231A15" stroke-width="2.4"/>
+      <line x1="17" y1="24" x2="35" y2="24" stroke="#FAF6EE" stroke-width="4" stroke-linecap="round"/>
+      <text x="115" y="31" text-anchor="middle" class="font-display" font-size="20" fill="#231A15">05</text>
+      <rect x="182" y="4" width="44" height="40" rx="10" fill="url(#grad-emerald)" stroke="#231A15" stroke-width="2.4"/>
+      <path d="M 195 24 L 213 24 M 204 15 L 204 33" stroke="#FAF6EE" stroke-width="4" stroke-linecap="round"/>
+    </g>
+
+    <!-- Search / Text Input Pill -->
+    <g id="prop-input-field" transform="translate(0, 148)" filter="url(#sticker-sm)">
+      <rect x="0" y="0" width="230" height="46" rx="12" fill="#FAF6EE" stroke="#231A15" stroke-width="3"/>
+      <rect x="4" y="4" width="222" height="38" rx="8" fill="#EFE4CD"/>
+      <text x="18" y="28.5" class="font-ui" font-size="13.5" fill="#7C5338">Enter Clan Name...</text>
+    </g>
+
+    <!-- Stage Node Pins (Completed / Current / Locked) -->
+    <g id="prop-map-nodes" transform="translate(0, 224)" filter="url(#sticker-sm)">
+      <!-- Completed Stage -->
+      <circle cx="28" cy="28" r="24" fill="url(#grad-emerald)" stroke="#231A15" stroke-width="3"/>
+      <path d="M 18 28 L 25 35 L 39 20" fill="none" stroke="#FAF6EE" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+      <!-- Current Active Stage -->
+      <circle cx="115" cy="28" r="28" fill="url(#grad-amber)" stroke="#231A15" stroke-width="3.2"/>
+      <text x="115" y="35" text-anchor="middle" class="font-display" font-size="20" fill="#231A15">4</text>
+      <!-- Boss Stage Node -->
+      <circle cx="202" cy="28" r="24" fill="url(#grad-crimson)" stroke="#231A15" stroke-width="3"/>
+      <ellipse cx="202" cy="29" rx="10" ry="8" fill="#FAF6EE" stroke="#231A15" stroke-width="2"/>
+      <circle cx="198" cy="28" r="1.6" fill="#231A15"/>
+      <circle cx="206" cy="28" r="1.6" fill="#231A15"/>
+    </g>
+
+    <!-- Vertical Scrollbar Prop (Right Edge) -->
+    <g id="prop-scrollbar" transform="translate(278, 4)" filter="url(#sticker-sm)">
+      <rect x="0" y="0" width="26" height="292" rx="13" fill="#3B291E" stroke="#231A15" stroke-width="3"/>
+      <rect x="4" y="28" width="18" height="104" rx="9" fill="url(#grad-amber)" stroke="#231A15" stroke-width="2.2"/>
+      <line x1="9" y1="72" x2="17" y2="72" stroke="#5A3A26" stroke-width="2" stroke-linecap="round"/>
+      <line x1="9" y1="80" x2="17" y2="80" stroke="#5A3A26" stroke-width="2" stroke-linecap="round"/>
+      <line x1="9" y1="88" x2="17" y2="88" stroke="#5A3A26" stroke-width="2" stroke-linecap="round"/>
+    </g>
+
+    <text x="0" y="330" class="id-tag" fill="#A9BAA6">9-slice panels, tabs, ribbons &amp; widgets</text>
+    <text x="0" y="348" class="id-tag" fill="#8DA08A">share #sticker &amp; #sticker-sm filters.</text>
+  </g>
+
+</svg>
