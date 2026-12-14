@@ -8,6 +8,9 @@ import {
   PLAY_BOTTOM_Y,
   PLAY_TOP_Y,
   WORLD_HEIGHT,
+  getTowerMageStats,
+  getWallArcherStats,
+  getWallArcherY,
 } from './config';
 import { BattleWorld, getSlotWorldPos } from './ecs/world';
 import { formatTier } from './merge';
@@ -181,8 +184,10 @@ export class ThreeRenderer25D {
   private readonly kenneyModels = new Map<string, THREE.Object3D>();
   private builtBatchCount = 0;
   private builtMaxRows = 0;
+  private builtLeftmostX = 0;
   private currentNorthZ = -9.6;
-  private currentArmTiles = 2;
+  private currentSouthZ = 9.6;
+  private lastShadowCamX = -9999;
 
   private readonly prepGridGroup = new THREE.Group();
   private readonly slotMeshes = new Map<string, THREE.Mesh>();
@@ -198,9 +203,10 @@ export class ThreeRenderer25D {
       antialias: true,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     this.scene = new THREE.Scene();
@@ -272,6 +278,7 @@ export class ThreeRenderer25D {
     if (matrices.length === 0) return;
     root.updateMatrixWorld(true);
     const tmp = new THREE.Matrix4();
+    const pos = new THREE.Vector3();
 
     root.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
@@ -279,15 +286,59 @@ export class ThreeRenderer25D {
       const inst = new THREE.InstancedMesh(mesh.geometry, mesh.material, matrices.length);
       inst.castShadow = opts.castShadow;
       inst.receiveShadow = opts.receiveShadow;
-      if (opts.frustumCulled === false) inst.frustumCulled = false;
+      inst.frustumCulled = opts.frustumCulled !== false;
 
+      let minX = Infinity, minY = Infinity, minZ = Infinity;
+      let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
       for (let i = 0; i < matrices.length; i++) {
         tmp.multiplyMatrices(matrices[i], mesh.matrixWorld);
         inst.setMatrixAt(i, tmp);
+        pos.setFromMatrixPosition(tmp);
+        if (pos.x < minX) minX = pos.x;
+        if (pos.y < minY) minY = pos.y;
+        if (pos.z < minZ) minZ = pos.z;
+        if (pos.x > maxX) maxX = pos.x;
+        if (pos.y > maxY) maxY = pos.y;
+        if (pos.z > maxZ) maxZ = pos.z;
       }
       inst.instanceMatrix.needsUpdate = true;
+      if (inst.frustumCulled && Number.isFinite(minX)) {
+        const cx = (minX + maxX) * 0.5;
+        const cy = (minY + maxY) * 0.5;
+        const cz = (minZ + maxZ) * 0.5;
+        const r = Math.hypot(maxX - cx, maxY - cy, maxZ - cz) + TILE * 2.5;
+        inst.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, cy, cz), r);
+      }
       this.worldGroup.add(inst);
     });
+  }
+
+  /**
+   * Splits large environment instanced arrays into horizontal X chunks with tight
+   * bounding spheres so Three.js frustum-culls all off-screen 3D geometry.
+   */
+  private addChunkedInstancedGLB(
+    root: THREE.Object3D,
+    matrices: THREE.Matrix4[],
+    opts: { castShadow: boolean; receiveShadow: boolean },
+    chunkWidth = TILE * 6
+  ): void {
+    if (matrices.length === 0) return;
+    const buckets = new Map<number, THREE.Matrix4[]>();
+    const pos = new THREE.Vector3();
+    for (let i = 0; i < matrices.length; i++) {
+      pos.setFromMatrixPosition(matrices[i]);
+      const key = Math.floor(pos.x / chunkWidth);
+      let arr = buckets.get(key);
+      if (!arr) {
+        arr = [];
+        buckets.set(key, arr);
+      }
+      arr.push(matrices[i]);
+    }
+    for (const chunk of buckets.values()) {
+      this.addInstancedGLB(root, chunk, { ...opts, frustumCulled: true });
+    }
   }
 
   private placeSingleGLB(
@@ -318,13 +369,13 @@ export class ThreeRenderer25D {
       'ground',
       'ground-hills',
       'wall',
+      'wall-corner',
       'tower-square-arch',
       'tower-square-top',
       'bridge-draw',
       'wall-narrow-stairs',
       'tower-square-base',
       'tower-square-mid-windows',
-      'tower-square-top-roof-high',
       'flag-banner-long',
       'flag-pennant',
       'siege-ballista',
@@ -349,13 +400,37 @@ export class ThreeRenderer25D {
 
     this.rebuildKenneyWorld(
       Math.max(1, this.builtBatchCount || 1),
-      Math.max(5, this.builtMaxRows || 5)
+      Math.max(5, this.builtMaxRows || 5),
+      this.builtLeftmostX || -200
     );
   }
 
-  private rebuildKenneyWorld(batchCount: number, maxRows: number): void {
+  getKenneyModels(): Map<string, THREE.Object3D> {
+    return this.kenneyModels;
+  }
+
+  renderCustomScene(
+    scene: THREE.Scene,
+    camera: THREE.PerspectiveCamera,
+    width: number,
+    height: number
+  ): void {
+    const dpr = Math.min(window.devicePixelRatio || 1, this.maxDpr);
+    if (
+      this.renderer.domElement.width !== Math.floor(width * dpr) ||
+      this.renderer.domElement.height !== Math.floor(height * dpr)
+    ) {
+      this.renderer.setSize(width, height, false);
+    }
+    camera.aspect = width / Math.max(1, height);
+    camera.updateProjectionMatrix();
+    this.renderer.render(scene, camera);
+  }
+
+  private rebuildKenneyWorld(batchCount: number, maxRows: number, leftmostSlotWorldX: number): void {
     this.builtBatchCount = batchCount;
     this.builtMaxRows = maxRows;
+    this.builtLeftmostX = leftmostSlotWorldX;
     while (this.worldGroup.children.length > 0) {
       this.worldGroup.remove(this.worldGroup.children[0]);
     }
@@ -367,21 +442,21 @@ export class ThreeRenderer25D {
     const slotHalfZ = maxRows * 0.8; // cellH (40) * SCALE (0.04) * 0.5 = 0.8 per row
     const armTiles = Math.max(2, Math.ceil((slotHalfZ + 0.8) / TILE - 0.5));
     const northZ = -(armTiles + 1) * TILE;
+    const southZ = (armTiles + 1) * TILE;
     const southOuterZ = (armTiles + 0.5) * TILE;
     this.currentNorthZ = northZ;
-    this.currentArmTiles = armTiles;
+    this.currentSouthZ = southZ;
 
-    const leftmostWorldX = -40 - batchCount * 436;
-    const minCastleX = Math.min(
-      cx - 8 * TILE,
-      Math.floor((leftmostWorldX * SCALE) / TILE) * TILE - TILE
-    );
-    const minTileIdx = Math.floor(minCastleX / TILE) - 10;
+    const desiredWestX = Math.floor((leftmostSlotWorldX * SCALE) / TILE) * TILE - TILE;
+    const stepsLeft = Math.max(5, Math.round((cx - desiredWestX) / TILE));
+    const westX = cx - stepsLeft * TILE;
+    const minCastleX = westX;
+    const minTileIdx = Math.floor(minCastleX / TILE) - 8;
     const maxTileIdx = 38;
-    const minGroundIz = Math.min(-22, Math.floor(northZ / TILE) - 16);
-    const maxGroundIz = Math.max(10, armTiles + 8);
+    const minGroundIz = Math.min(-18, Math.floor(northZ / TILE) - 12);
+    const maxGroundIz = Math.max(10, armTiles + 7);
 
-    // 1. Instanced Kenney green ground tiles (deep north & wide east/west)
+    // 1. Chunked Instanced Kenney green ground tiles (frustum culled per strip)
     const groundModel = models.get('ground');
     if (groundModel) {
       const groundMatrices: THREE.Matrix4[] = [];
@@ -390,14 +465,13 @@ export class ThreeRenderer25D {
           groundMatrices.push(makeTransform(ix * TILE, 0, iz * TILE, 0, TILE, 1, TILE));
         }
       }
-      this.addInstancedGLB(groundModel, groundMatrices, {
+      this.addChunkedInstancedGLB(groundModel, groundMatrices, {
         castShadow: false,
         receiveShadow: true,
-        frustumCulled: false,
       });
     }
 
-    // 2. Instanced sculpted green hills along northern forest & subtle foreground
+    // 2. Chunked Instanced sculpted green hills along northern forest & subtle foreground
     const hillModel = models.get('ground-hills');
     if (hillModel) {
       const hillMatrices: THREE.Matrix4[] = [];
@@ -412,10 +486,9 @@ export class ThreeRenderer25D {
           hillMatrices.push(makeTransform(ix * TILE, 0.01, hillSouthZ, yaw, TILE, TILE * 0.7, TILE));
         }
       }
-      this.addInstancedGLB(hillModel, hillMatrices, {
+      this.addChunkedInstancedGLB(hillModel, hillMatrices, {
         castShadow: false,
         receiveShadow: true,
-        frustumCulled: false,
       });
     }
 
@@ -444,16 +517,17 @@ export class ThreeRenderer25D {
     lane.receiveShadow = true;
     this.worldGroup.add(lane);
 
-    // 4. Clean L-Shaped North + East Kenney Castle (ZERO South blocking walls!)
+    // 4. U-Shaped West + North + East Kenney Castle (expands leftward when upgraded; ZERO extra left towers)
     const wallModel = models.get('wall');
+    const wallCornerModel = models.get('wall-corner');
     const tBase = models.get('tower-square-base');
     const tMid = models.get('tower-square-mid-windows');
-    const tRoof = models.get('tower-square-top-roof-high');
+    const tTop = models.get('tower-square-top');
 
     const wallMatrices: THREE.Matrix4[] = [];
     const tBaseMatrices: THREE.Matrix4[] = [];
     const tMidMatrices: THREE.Matrix4[] = [];
-    const tRoofMatrices: THREE.Matrix4[] = [];
+    const tTopMatrices: THREE.Matrix4[] = [];
 
     // East front rampart (north & south of central archway)
     for (let k = 1; k <= armTiles; k++) {
@@ -461,28 +535,39 @@ export class ThreeRenderer25D {
       wallMatrices.push(makeTransform(cx, 0, k * TILE, 0, TILE));
     }
 
-    // NE Corner Blue-Roofed Tower
+    // West outermost rampart (mirrors East wall height, expands leftward with batches/cols)
+    wallMatrices.push(makeTransform(westX, 0, 0, Math.PI, TILE));
+    for (let k = 1; k <= armTiles; k++) {
+      wallMatrices.push(makeTransform(westX, 0, -k * TILE, Math.PI, TILE));
+      wallMatrices.push(makeTransform(westX, 0, k * TILE, Math.PI, TILE));
+    }
+    wallMatrices.push(makeTransform(westX, 0, southZ, Math.PI, TILE));
+
+    // NE Corner Rook Tower (flat crenellated top, no roof)
     tBaseMatrices.push(makeTransform(cx, 0, northZ, Math.PI / 2, TILE));
     tMidMatrices.push(makeTransform(cx, TILE, northZ, Math.PI / 2, TILE));
-    tRoofMatrices.push(makeTransform(cx, TILE * 2, northZ, Math.PI / 2, TILE));
+    tTopMatrices.push(makeTransform(cx, TILE * 2, northZ, Math.PI / 2, TILE));
 
-    // Infinitely expanding North wall & periodic North towers leftward
-    const stepsLeft = Math.max(6, Math.round((cx - minCastleX) / TILE));
-    for (let k = 1; k <= stepsLeft; k++) {
+    // SE Corner Rook Tower (flat crenellated top, no roof)
+    tBaseMatrices.push(makeTransform(cx, 0, southZ, Math.PI / 2, TILE));
+    tMidMatrices.push(makeTransform(cx, TILE, southZ, Math.PI / 2, TILE));
+    tTopMatrices.push(makeTransform(cx, TILE * 2, southZ, Math.PI / 2, TILE));
+
+    // Continuous North wall leftward up to West corner (no extra towers)
+    for (let k = 1; k < stepsLeft; k++) {
       const tx = cx - k * TILE;
-      if (k % 5 === 0 || k === stepsLeft) {
-        tBaseMatrices.push(makeTransform(tx, 0, northZ, 0, TILE));
-        tMidMatrices.push(makeTransform(tx, TILE, northZ, 0, TILE));
-        tRoofMatrices.push(makeTransform(tx, TILE * 2, northZ, 0, TILE));
-      } else {
-        wallMatrices.push(makeTransform(tx, 0, northZ, Math.PI / 2, TILE));
-      }
+      wallMatrices.push(makeTransform(tx, 0, northZ, Math.PI / 2, TILE));
+    }
+    if (wallCornerModel) {
+      this.placeSingleGLB(wallCornerModel, westX, 0, northZ, Math.PI, TILE, true);
+    } else {
+      wallMatrices.push(makeTransform(westX, 0, northZ, Math.PI / 2, TILE));
     }
 
-    if (wallModel) this.addInstancedGLB(wallModel, wallMatrices, { castShadow: true, receiveShadow: true });
+    if (wallModel) this.addChunkedInstancedGLB(wallModel, wallMatrices, { castShadow: true, receiveShadow: true });
     if (tBase) this.addInstancedGLB(tBase, tBaseMatrices, { castShadow: true, receiveShadow: true });
     if (tMid) this.addInstancedGLB(tMid, tMidMatrices, { castShadow: true, receiveShadow: true });
-    if (tRoof) this.addInstancedGLB(tRoof, tRoofMatrices, { castShadow: true, receiveShadow: true });
+    if (tTop) this.addInstancedGLB(tTop, tTopMatrices, { castShadow: true, receiveShadow: true });
 
     // Central flush archway gatehouse (1.0x1.0 footprint, total height 1.31*TILE = flush with wall.glb)
     const arch = models.get('tower-square-arch');
@@ -493,12 +578,13 @@ export class ThreeRenderer25D {
     const bridge = models.get('bridge-draw');
     if (bridge) this.placeSingleGLB(bridge, cx + TILE * 0.5, 0.03, 0, Math.PI, TILE, false);
 
-    // Flush hanging banners on East facade & NE tower
+    // Flush hanging banners on East facade & NE/SE rook towers
     const banner = models.get('flag-banner-long');
     if (banner) {
       this.placeSingleGLB(banner, cx + TILE * 0.52, TILE * 0.22, -1.45, 0, TILE * 0.42, false);
       this.placeSingleGLB(banner, cx + TILE * 0.52, TILE * 0.22, 1.45, 0, TILE * 0.42, false);
       this.placeSingleGLB(banner, cx + TILE * 0.52, TILE * 1.08, northZ, 0, TILE * 0.45, false);
+      this.placeSingleGLB(banner, cx + TILE * 0.52, TILE * 1.08, southZ, 0, TILE * 0.45, false);
     }
 
     const pennant = models.get('flag-pennant');
@@ -516,32 +602,43 @@ export class ThreeRenderer25D {
     const catapult = models.get('siege-catapult');
     if (catapult) this.placeSingleGLB(catapult, cx + 7.6, 0.55, northZ - 2.8, Math.PI / 2, TILE * 0.85, true);
 
-    // 5. Dense Multi-Row Northern Forest (zero blue sky visible at top!)
+    // 5. Dense Multi-Row Northern Forest (chunked for frustum culling; shadow-casting only on front row)
     const treeLarge = models.get('tree-large');
     const treeSmall = models.get('tree-small');
-    const largeTreeM: THREE.Matrix4[] = [];
-    const smallTreeM: THREE.Matrix4[] = [];
+    const largeTreeNearM: THREE.Matrix4[] = [];
+    const smallTreeNearM: THREE.Matrix4[] = [];
+    const largeTreeFarM: THREE.Matrix4[] = [];
+    const smallTreeFarM: THREE.Matrix4[] = [];
     const forestRows = [-3.6, -7.9, -13.4, -20.9, -30.4].map((d) => northZ + d);
     const minForestX = minTileIdx * TILE;
     const maxForestX = maxTileIdx * TILE;
 
     for (let r = 0; r < forestRows.length; r++) {
       const baseZ = forestRows[r];
-      const step = r < 2 ? 5.6 : 6.8;
+      const step = r < 2 ? 5.8 : 7.4;
       for (let x = minForestX; x <= maxForestX; x += step) {
         const jx = x + (((Math.abs(Math.round(x)) + r * 3) % 5) - 2) * 0.7;
         const jz = baseZ + (((Math.abs(Math.round(x)) * 7 + r) % 5) - 2) * 0.6;
         const sc = TILE * (1.05 + ((Math.abs(Math.round(x)) + r) % 4) * 0.14);
         const yaw = ((Math.abs(Math.round(x)) + r) % 6) * 1.05;
+        const m = makeTransform(jx, 0, jz, yaw, sc);
         if ((Math.round(x) + r) % 2 === 0) {
-          largeTreeM.push(makeTransform(jx, 0, jz, yaw, sc));
+          if (r === 0) largeTreeNearM.push(m);
+          else largeTreeFarM.push(m);
         } else {
-          smallTreeM.push(makeTransform(jx, 0, jz, yaw, sc));
+          if (r === 0) smallTreeNearM.push(m);
+          else smallTreeFarM.push(m);
         }
       }
     }
-    if (treeLarge) this.addInstancedGLB(treeLarge, largeTreeM, { castShadow: true, receiveShadow: true });
-    if (treeSmall) this.addInstancedGLB(treeSmall, smallTreeM, { castShadow: true, receiveShadow: true });
+    if (treeLarge) {
+      this.addChunkedInstancedGLB(treeLarge, largeTreeNearM, { castShadow: true, receiveShadow: true });
+      this.addChunkedInstancedGLB(treeLarge, largeTreeFarM, { castShadow: false, receiveShadow: false });
+    }
+    if (treeSmall) {
+      this.addChunkedInstancedGLB(treeSmall, smallTreeNearM, { castShadow: true, receiveShadow: true });
+      this.addChunkedInstancedGLB(treeSmall, smallTreeFarM, { castShadow: false, receiveShadow: false });
+    }
 
     const rocksLarge = models.get('rocks-large');
     if (rocksLarge) {
@@ -549,7 +646,7 @@ export class ThreeRenderer25D {
       for (let x = minForestX + 8; x <= maxForestX - 8; x += 14) {
         m.push(makeTransform(x + 1.5, 0, northZ - 2.2, x * 0.4, TILE * 0.95));
       }
-      this.addInstancedGLB(rocksLarge, m, { castShadow: false, receiveShadow: true });
+      this.addChunkedInstancedGLB(rocksLarge, m, { castShadow: false, receiveShadow: true });
     }
     const rocksSmall = models.get('rocks-small');
     if (rocksSmall) {
@@ -557,8 +654,10 @@ export class ThreeRenderer25D {
       for (let x = 10; x <= maxForestX - 10; x += 13) {
         m.push(makeTransform(x, 0, southOuterZ + 4.6, x * 0.9, TILE * 0.85));
       }
-      this.addInstancedGLB(rocksSmall, m, { castShadow: false, receiveShadow: true });
+      this.addChunkedInstancedGLB(rocksSmall, m, { castShadow: false, receiveShadow: true });
     }
+
+    this.renderer.shadowMap.needsUpdate = true;
   }
 
   private getTierTexture(label: string): THREE.CanvasTexture {
@@ -724,15 +823,17 @@ export class ThreeRenderer25D {
     this.qualityTier = resolved;
 
     if (resolved === 'high') {
-      this.maxDpr = 1.5;
-      this.sunLight.castShadow = true;
-      this.sunLight.shadow.mapSize.set(1024, 1024);
-      this.renderer.shadowMap.autoUpdate = true;
-    } else if (resolved === 'medium') {
       this.maxDpr = 1.25;
       this.sunLight.castShadow = true;
+      this.sunLight.shadow.mapSize.set(1024, 1024);
+      this.renderer.shadowMap.autoUpdate = false;
+      this.renderer.shadowMap.needsUpdate = true;
+    } else if (resolved === 'medium') {
+      this.maxDpr = 1.0;
+      this.sunLight.castShadow = true;
       this.sunLight.shadow.mapSize.set(512, 512);
-      this.renderer.shadowMap.autoUpdate = true;
+      this.renderer.shadowMap.autoUpdate = false;
+      this.renderer.shadowMap.needsUpdate = true;
     } else {
       this.maxDpr = 1.0;
       this.sunLight.castShadow = false;
@@ -759,11 +860,16 @@ export class ThreeRenderer25D {
     this.animClock += Math.min(0.05, frameDt);
 
     const maxRows = Math.max(5, ...prep.save.batches.map((b) => b.rows));
+    const lastBatchIdx = Math.max(0, prep.save.batches.length - 1);
+    const lastBatchCols = prep.save.batches[lastBatchIdx]?.cols ?? 4;
+    const leftmostSlotWorldX = -40 - lastBatchIdx * 436 - lastBatchCols * 40;
     if (
       this.kenneyModels.size > 0 &&
-      (prep.save.batches.length !== this.builtBatchCount || maxRows !== this.builtMaxRows)
+      (prep.save.batches.length !== this.builtBatchCount ||
+        maxRows !== this.builtMaxRows ||
+        leftmostSlotWorldX !== this.builtLeftmostX)
     ) {
-      this.rebuildKenneyWorld(prep.save.batches.length, maxRows);
+      this.rebuildKenneyWorld(prep.save.batches.length, maxRows, leftmostSlotWorldX);
     }
 
     const dpr = Math.min(window.devicePixelRatio || 1, this.maxDpr);
@@ -779,14 +885,21 @@ export class ThreeRenderer25D {
 
     const baseScale = height / WORLD_HEIGHT;
     const worldSpan = width / (baseScale * cameraCtrl.zoom);
+    const visMinX = cameraCtrl.x - 180;
+    const visMaxX = cameraCtrl.x + worldSpan + 180;
     const centerX = toX3(cameraCtrl.x + worldSpan * 0.5);
     const zoomFactor = Math.max(0.55, cameraCtrl.zoom);
     // Wider, higher tactical perspective
     this.camera.position.set(centerX, 34 / zoomFactor, 43 / zoomFactor);
     this.camera.lookAt(centerX, 0.5, -2.0);
 
-    this.sunLight.position.set(centerX + 12, 42, 24);
-    this.sunLight.target.position.set(centerX, 0, 0);
+    if (this.sunLight.castShadow && Math.abs(centerX - this.lastShadowCamX) > 6) {
+      this.lastShadowCamX = centerX;
+      this.sunLight.position.set(centerX + 12, 42, 24);
+      this.sunLight.target.position.set(centerX, 0, 0);
+      this.sunLight.target.updateMatrixWorld();
+      this.renderer.shadowMap.needsUpdate = true;
+    }
 
     const isPrep = world.phase === 'prep';
     this.syncPrepGrid(prep, isPrep);
@@ -800,7 +913,7 @@ export class ThreeRenderer25D {
       this.shadowInstanced.setMatrixAt(shadowIdx++, this.shadowDummy.matrix);
     };
 
-    // 1. Prep units
+    // 1. Prep units (culled when off-screen)
     let prepIdx = 0;
     if (isPrep) {
       for (let bIdx = 0; bIdx < prep.save.batches.length; bIdx++) {
@@ -808,6 +921,7 @@ export class ThreeRenderer25D {
         for (const [k, u] of Object.entries(b.slots)) {
           const [r, c] = k.split(',').map(Number);
           const pos = getSlotWorldPos(bIdx, r, c, b);
+          if (pos.x < visMinX || pos.x > visMaxX) continue;
           if (!this.prepVisuals[prepIdx]) {
             this.prepVisuals[prepIdx] = this.createBillboardVisual(false);
           }
@@ -879,47 +993,55 @@ export class ThreeRenderer25D {
     };
 
     const northTowerWorldY = CENTER_WORLD_Y + this.currentNorthZ / SCALE;
-    if (isPrep) {
-      const waCount = prep.save.castleUpgrades.wallArchers;
-      const rampartSpanWorld = (this.currentArmTiles * TILE - 1.4) / SCALE;
-      for (let i = 0; i < waCount; i++) {
-        const y =
-          CENTER_WORLD_Y -
-          rampartSpanWorld +
-          (2 * rampartSpanWorld * (i + 0.5)) / Math.max(1, waCount);
-        drawDefender('wall_archer', CASTLE_WALL_X + 10, y, 4.1, 0, this.animClock + i * 1.1, 0);
-      }
-      const tmCount = prep.save.castleUpgrades.towerMages;
-      for (let i = 0; i < tmCount; i++) {
-        drawDefender('tower_mage', CASTLE_WALL_X + 10 - i * 110, northTowerWorldY, 6.2, 0, this.animClock + i * 1.4, 0);
-      }
-    } else {
-      for (const d of world.defenders) {
-        const aimProgress =
-          d.aimDuration > 0 && d.aimTime > 0
-            ? Math.max(0, Math.min(1, 1 - d.aimTime / d.aimDuration))
-            : 0;
-        drawDefender(
-          d.kind,
-          d.x + 6,
-          d.kind === 'tower_mage' ? northTowerWorldY : d.y,
-          d.kind === 'wall_archer' ? 4.1 : 6.2,
-          d.lunge,
-          d.animTime,
-          aimProgress
-        );
+    const southTowerWorldY = CENTER_WORLD_Y + this.currentSouthZ / SCALE;
+    if (CASTLE_WALL_X + 10 >= visMinX && CASTLE_WALL_X + 10 <= visMaxX) {
+      if (isPrep) {
+        const waStats = getWallArcherStats(prep.save.castleUpgrades.wallArchers);
+        for (let i = 0; i < waStats.count; i++) {
+          const y = getWallArcherY(i, waStats.count, maxRows);
+          drawDefender('wall_archer', CASTLE_WALL_X + 10, y, 4.1, 0, this.animClock + i * 1.1, 0);
+        }
+        const tmStats = getTowerMageStats(prep.save.castleUpgrades.towerMages);
+        for (let i = 0; i < tmStats.count; i++) {
+          const isNorth = i % 2 === 0;
+          const towerY = isNorth ? northTowerWorldY : southTowerWorldY;
+          drawDefender('tower_mage', CASTLE_WALL_X + 10, towerY, 7.2, 0, this.animClock + i * 1.4, 0);
+        }
+      } else {
+        for (const d of world.defenders) {
+          const aimProgress =
+            d.aimDuration > 0 && d.aimTime > 0
+              ? Math.max(0, Math.min(1, 1 - d.aimTime / d.aimDuration))
+              : 0;
+          const defenderY =
+            d.kind === 'tower_mage'
+              ? d.y < CENTER_WORLD_Y
+                ? northTowerWorldY
+                : southTowerWorldY
+              : d.y;
+          drawDefender(
+            d.kind,
+            d.x,
+            defenderY,
+            d.kind === 'wall_archer' ? 4.1 : 7.2,
+            d.lunge,
+            d.animTime,
+            aimProgress
+          );
+        }
       }
     }
     for (let i = defIdx; i < this.defenderVisuals.length; i++) {
       this.defenderVisuals[i].group.visible = false;
     }
 
-    // 3. Active combat units (pooled visuals)
+    // 3. Active combat units (pooled visuals + camera-bounds culling + anti-Z-fighting)
     const seenIds = this.seenIds;
     seenIds.clear();
     if (!isPrep) {
       for (const u of world.units) {
         if (!u.alive) continue;
+        if (u.x < visMinX || u.x > visMaxX) continue;
         seenIds.add(u.id);
         let vis = this.combatVisuals.get(u.id);
         if (!vis) {
@@ -964,7 +1086,7 @@ export class ThreeRenderer25D {
         const recoilSy = 1 - 0.14 * u.hitRecoil;
 
         const x3 = toX3(u.x) + lungeOffsetX + aimOffsetX + recoilOffsetX;
-        const z3 = toZ3(u.y);
+        const z3 = toZ3(u.y) + ((u.id % 19) - 9) * 0.008;
         const y3 = 0.02 + hop + (u.role === 'ranged' ? u.lunge * 0.05 : 0);
         vis.group.position.set(x3, y3, z3);
 
@@ -1031,8 +1153,8 @@ export class ThreeRenderer25D {
     }
 
     if (!isPrep) {
-      this.syncDyingUnits(world, pushShadow);
-      this.syncLootDrops(world, pushShadow);
+      this.syncDyingUnits(world, pushShadow, visMinX, visMaxX);
+      this.syncLootDrops(world, pushShadow, visMinX, visMaxX);
     } else {
       for (const dv of this.dyingVisuals) dv.group.visible = false;
       for (const lm of this.lootMeshes) lm.visible = false;
@@ -1042,19 +1164,22 @@ export class ThreeRenderer25D {
     this.shadowInstanced.count = shadowIdx;
     this.shadowInstanced.instanceMatrix.needsUpdate = true;
 
-    this.syncProjectiles(world);
-    this.syncStuckArrows(world);
-    this.syncEffects(world);
+    this.syncProjectiles(world, visMinX, visMaxX);
+    this.syncStuckArrows(world, visMinX, visMaxX);
+    this.syncEffects(world, visMinX, visMaxX);
 
     this.renderer.render(this.scene, this.camera);
   }
 
   private syncDyingUnits(
     world: BattleWorld,
-    pushShadow: (x: number, z: number, scale: number) => void
+    pushShadow: (x: number, z: number, scale: number) => void,
+    visMinX: number,
+    visMaxX: number
   ): void {
     let idx = 0;
     for (const d of world.dyingUnits) {
+      if (d.x < visMinX || d.x > visMaxX) continue;
       if (!this.dyingVisuals[idx]) {
         const dv = this.createBillboardVisual(false);
         dv.mat.alphaTest = 0.04;
@@ -1103,10 +1228,13 @@ export class ThreeRenderer25D {
 
   private syncLootDrops(
     world: BattleWorld,
-    pushShadow: (x: number, z: number, scale: number) => void
+    pushShadow: (x: number, z: number, scale: number) => void,
+    visMinX: number,
+    visMaxX: number
   ): void {
     let idx = 0;
     for (const drop of world.lootDrops) {
+      if (drop.x < visMinX || drop.x > visMaxX) continue;
       if (!this.lootMeshes[idx]) {
         const m = new THREE.Mesh(
           this.lootGeo,
@@ -1202,12 +1330,13 @@ export class ThreeRenderer25D {
     }
   }
 
-  private syncProjectiles(world: BattleWorld): void {
+  private syncProjectiles(world: BattleWorld, visMinX: number, visMaxX: number): void {
     let pIdx = 0;
     let aIdx = 0;
     let tIdx = 0;
 
     for (const p of world.projectiles) {
+      if (p.x < visMinX || p.x > visMaxX) continue;
       if (p.kind === 'arrow') {
         if (!this.arrowMeshes[aIdx]) {
           const m = new THREE.Mesh(
@@ -1320,9 +1449,10 @@ export class ThreeRenderer25D {
     for (let i = tIdx; i < this.trailMeshes.length; i++) this.trailMeshes[i].visible = false;
   }
 
-  private syncStuckArrows(world: BattleWorld): void {
+  private syncStuckArrows(world: BattleWorld, visMinX: number, visMaxX: number): void {
     let idx = 0;
     for (const sa of world.stuckArrows) {
+      if (sa.x < visMinX || sa.x > visMaxX) continue;
       if (!this.stuckArrowMeshes[idx]) {
         const m = new THREE.Mesh(
           this.arrowGeo,
@@ -1349,9 +1479,10 @@ export class ThreeRenderer25D {
     }
   }
 
-  private syncEffects(world: BattleWorld): void {
+  private syncEffects(world: BattleWorld, visMinX: number, visMaxX: number): void {
     let bIdx = 0;
     for (const b of world.impactBursts) {
+      if (b.x < visMinX || b.x > visMaxX) continue;
       if (!this.burstMeshes[bIdx]) {
         const m = new THREE.Mesh(
           this.burstGeo,
@@ -1381,6 +1512,7 @@ export class ThreeRenderer25D {
 
     let aIdx = 0;
     for (const pool of world.acidPools) {
+      if (pool.x < visMinX || pool.x > visMaxX) continue;
       if (!this.acidMeshes[aIdx]) {
         const m = new THREE.Mesh(
           this.acidGeo,

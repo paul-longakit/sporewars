@@ -1,7 +1,7 @@
 import {
   BATTLEFIELD_MAX_X,
+  BATTLEFIELD_MIN_X,
   CASTLE_DEFENDER_STATS,
-  CASTLE_GATE_X,
   CASTLE_WALL_X,
   ENEMY_STATS,
   ENTITY_ANIM_PROFILES,
@@ -14,6 +14,9 @@ import {
   WALL_ARCHER_KB_FORCE,
   computeDamage,
   getDeployInterval,
+  getTowerMageStats,
+  getWallArcherStats,
+  getWallArcherY,
 } from '../config';
 import { getTotalBugsInLevel, type LevelDef } from '../levels';
 import { getTierMultipliers } from '../merge';
@@ -283,6 +286,8 @@ export class BattleWorld {
   private launchedLootQueue: LootLaunchEvent[] = [];
   private activeSave: SporewarsSave | null = null;
   private activeLevelDef: LevelDef | null = null;
+  private isMenuSkirmish = false;
+  private skirmishSpawnTimer = 0;
   private onSfx?: (sfx: SfxEvent) => void;
 
   constructor(onSfx?: (sfx: SfxEvent) => void) {
@@ -310,6 +315,8 @@ export class BattleWorld {
     this.spiritsRefundedThisRun = 0;
     this.coinsEarnedThisRun = 0;
     this.survivorsReturned = 0;
+    this.isMenuSkirmish = false;
+    this.skirmishSpawnTimer = 0;
   }
 
   startLevel(save: SporewarsSave, levelDef: LevelDef): void {
@@ -320,16 +327,17 @@ export class BattleWorld {
     this.deployInterval = getDeployInterval(save.globalUpgrades.deployTimerLevel);
     this.totalBugsInLevel = getTotalBugsInLevel(levelDef);
 
-    // Build castle defenders
-    const waCount = save.castleUpgrades.wallArchers;
-    for (let i = 0; i < waCount; i++) {
-      const y = PLAY_TOP_Y + 95 + ((PLAY_BOTTOM_Y - PLAY_TOP_Y - 190) * (i + 0.5)) / Math.max(1, waCount);
+    // Build castle defenders (capped physically at 6 Wall Archers & 2 Tower Mages; levels beyond cap scale power)
+    const maxRows = save.batches.reduce((m, b) => Math.max(m, b.rows), 5);
+    const waStats = getWallArcherStats(save.castleUpgrades.wallArchers);
+    for (let i = 0; i < waStats.count; i++) {
+      const y = getWallArcherY(i, waStats.count, maxRows);
       this.defenders.push({
         kind: 'wall_archer',
-        x: CASTLE_WALL_X + 4,
+        x: CASTLE_WALL_X + 10,
         y,
-        dmg: CASTLE_DEFENDER_STATS.wallArcher.dmg,
-        aps: CASTLE_DEFENDER_STATS.wallArcher.aps,
+        dmg: waStats.dmg,
+        aps: waStats.aps,
         range: CASTLE_DEFENDER_STATS.wallArcher.range,
         aoeRadius: 0,
         projectileSpeed: CASTLE_DEFENDER_STATS.wallArcher.projectileSpeed,
@@ -345,17 +353,18 @@ export class BattleWorld {
       });
     }
 
-    const tmCount = save.castleUpgrades.towerMages;
-    for (let i = 0; i < tmCount; i++) {
-      // All Tower Mages stationed on the North blue-roofed towers
-      const y = PLAY_TOP_Y + 10;
-      const x = CASTLE_WALL_X - i * 110;
+    const tmStats = getTowerMageStats(save.castleUpgrades.towerMages);
+    for (let i = 0; i < tmStats.count; i++) {
+      // Tower Mages stationed only on the two corner rook towers (1 North & 1 South)
+      const isNorth = i % 2 === 0;
+      const y = isNorth ? PLAY_TOP_Y + 10 : PLAY_BOTTOM_Y - 10;
+      const x = CASTLE_WALL_X + 10;
       this.defenders.push({
         kind: 'tower_mage',
         x,
         y,
-        dmg: CASTLE_DEFENDER_STATS.towerMage.dmg,
-        aps: CASTLE_DEFENDER_STATS.towerMage.aps,
+        dmg: tmStats.dmg,
+        aps: tmStats.aps,
         range: CASTLE_DEFENDER_STATS.towerMage.range,
         aoeRadius: CASTLE_DEFENDER_STATS.towerMage.aoeRadius,
         projectileSpeed: CASTLE_DEFENDER_STATS.towerMage.projectileSpeed,
@@ -451,13 +460,14 @@ export class BattleWorld {
       }
     }
 
-    for (let i = 0; i < (options?.wallArchers ?? 0); i++) {
+    const waStats = getWallArcherStats(options?.wallArchers ?? 0);
+    for (let i = 0; i < waStats.count; i++) {
       this.defenders.push({
         kind: 'wall_archer',
-        x: CASTLE_WALL_X,
-        y: 360,
-        dmg: CASTLE_DEFENDER_STATS.wallArcher.dmg,
-        aps: CASTLE_DEFENDER_STATS.wallArcher.aps,
+        x: CASTLE_WALL_X + 10,
+        y: getWallArcherY(i, waStats.count, 5),
+        dmg: waStats.dmg,
+        aps: waStats.aps,
         range: CASTLE_DEFENDER_STATS.wallArcher.range,
         aoeRadius: 0,
         projectileSpeed: CASTLE_DEFENDER_STATS.wallArcher.projectileSpeed,
@@ -472,13 +482,15 @@ export class BattleWorld {
         aimTargetY: 0,
       });
     }
-    for (let i = 0; i < (options?.towerMages ?? 0); i++) {
+    const tmStats = getTowerMageStats(options?.towerMages ?? 0);
+    for (let i = 0; i < tmStats.count; i++) {
+      const isNorth = i % 2 === 0;
       this.defenders.push({
         kind: 'tower_mage',
-        x: CASTLE_WALL_X - i * 110,
-        y: PLAY_TOP_Y + 10,
-        dmg: CASTLE_DEFENDER_STATS.towerMage.dmg,
-        aps: CASTLE_DEFENDER_STATS.towerMage.aps,
+        x: CASTLE_WALL_X + 10,
+        y: isNorth ? PLAY_TOP_Y + 10 : PLAY_BOTTOM_Y - 10,
+        dmg: tmStats.dmg,
+        aps: tmStats.aps,
         range: CASTLE_DEFENDER_STATS.towerMage.range,
         aoeRadius: CASTLE_DEFENDER_STATS.towerMage.aoeRadius,
         projectileSpeed: CASTLE_DEFENDER_STATS.towerMage.projectileSpeed,
@@ -495,10 +507,132 @@ export class BattleWorld {
     }
   }
 
+  /**
+   * Lightweight, endlessly looping AI-vs-AI battle for the Constant Warfare Main Menu.
+   */
+  startMenuSkirmish(): void {
+    this.resetContainers();
+    this.activeSave = null;
+    this.activeLevelDef = null;
+    this.isMenuSkirmish = true;
+    this.phase = 'battle';
+    this.totalBugsInLevel = 999;
+
+    const waStats = getWallArcherStats(3);
+    for (let i = 0; i < waStats.count; i++) {
+      this.defenders.push({
+        kind: 'wall_archer',
+        x: CASTLE_WALL_X + 10,
+        y: getWallArcherY(i, waStats.count, 5),
+        dmg: waStats.dmg,
+        aps: waStats.aps,
+        range: CASTLE_DEFENDER_STATS.wallArcher.range,
+        aoeRadius: 0,
+        projectileSpeed: CASTLE_DEFENDER_STATS.wallArcher.projectileSpeed,
+        ignoresArmor: false,
+        cooldown: Math.random() * 0.5,
+        lunge: 0,
+        animTime: Math.random() * Math.PI * 2,
+        aimTime: 0,
+        aimDuration: 0,
+        pendingTargetId: 0,
+        aimTargetX: 0,
+        aimTargetY: 0,
+      });
+    }
+    const tmStats = getTowerMageStats(2);
+    for (let i = 0; i < tmStats.count; i++) {
+      this.defenders.push({
+        kind: 'tower_mage',
+        x: CASTLE_WALL_X + 10,
+        y: i % 2 === 0 ? PLAY_TOP_Y + 10 : PLAY_BOTTOM_Y - 10,
+        dmg: tmStats.dmg,
+        aps: tmStats.aps,
+        range: CASTLE_DEFENDER_STATS.towerMage.range,
+        aoeRadius: CASTLE_DEFENDER_STATS.towerMage.aoeRadius,
+        projectileSpeed: CASTLE_DEFENDER_STATS.towerMage.projectileSpeed,
+        ignoresArmor: true,
+        cooldown: Math.random() * 0.6,
+        lunge: 0,
+        animTime: Math.random() * Math.PI * 2,
+        aimTime: 0,
+        aimDuration: 0,
+        pendingTargetId: 0,
+        aimTargetX: 0,
+        aimTargetY: 0,
+      });
+    }
+
+    this.spawnSkirmishWave(true);
+    this.skirmishSpawnTimer = 2.6;
+  }
+
+  stepMenuSkirmish(dt: number): void {
+    if (!this.isMenuSkirmish) {
+      this.startMenuSkirmish();
+    }
+    this.step(dt);
+    this.fortressHp = FORTRESS_MAX_HP;
+
+    // Drain any queued loot so it never accumulates in menu mode
+    this.spawnedLootQueue.length = 0;
+    this.launchedLootQueue.length = 0;
+    this.lootDrops.length = 0;
+
+    this.skirmishSpawnTimer -= Math.min(dt, 0.05);
+    if (this.skirmishSpawnTimer <= 0) {
+      this.skirmishSpawnTimer = 2.8;
+      // Prune dead units to keep memory flat over long menu sessions
+      if (this.units.length > 40) {
+        this.units = this.units.filter((u) => u.alive);
+      }
+      this.spawnSkirmishWave(false);
+    }
+  }
+
+  private spawnSkirmishWave(initial: boolean): void {
+    let aliveMushrooms = 0;
+    let aliveBugs = 0;
+    for (const u of this.units) {
+      if (!u.alive) continue;
+      if (u.team === 'mushroom') aliveMushrooms++;
+      else aliveBugs++;
+    }
+
+    const mKinds: Array<'swordsman' | 'archer' | 'knight'> = ['knight', 'swordsman', 'swordsman', 'archer', 'archer'];
+    const mToSpawn = initial ? 8 : Math.max(0, Math.min(4, 10 - aliveMushrooms));
+    for (let i = 0; i < mToSpawn; i++) {
+      const kind = mKinds[(this.nextId + i) % mKinds.length];
+      const y = PLAY_TOP_Y + 70 + ((PLAY_BOTTOM_Y - PLAY_TOP_Y - 140) * ((i + 0.5) / Math.max(1, mToSpawn)));
+      const x = BATTLEFIELD_MIN_X + (kind === 'archer' ? 10 : kind === 'knight' ? 90 : 50) + (initial ? 110 : 0);
+      this.spawnMushroom(
+        { id: `sk_${this.nextId}`, kind, major: 1, stars: 0, deploymentCost: 0 },
+        x,
+        y,
+        0,
+        '0,0'
+      );
+    }
+
+    const bKinds: EnemyKind[] = ['swarmer', 'swarmer', 'tank', 'acid'];
+    const bToSpawn = initial ? 9 : Math.max(0, Math.min(5, 11 - aliveBugs));
+    for (let i = 0; i < bToSpawn; i++) {
+      const kind = bKinds[(this.nextId + i) % bKinds.length];
+      const y = PLAY_TOP_Y + 70 + ((PLAY_BOTTOM_Y - PLAY_TOP_Y - 140) * ((i + 0.5) / Math.max(1, bToSpawn)));
+      const x = (initial ? 780 : 960) + (i % 3) * 38;
+      this.spawnEnemy(kind, x, y);
+    }
+  }
+
   private spawnBatch(batch: PendingBatch): void {
+    if (batch.units.length === 0) return;
+    let minX = Infinity;
     for (const item of batch.units) {
-      const spawnX = Math.max(CASTLE_GATE_X + 12, item.x + 210);
-      this.spawnMushroom(item.unit, spawnX, item.y, batch.batchIdx, item.slotKey);
+      if (item.x < minX) minX = item.x;
+    }
+    const shiftX = BATTLEFIELD_MIN_X - minX;
+    for (const item of batch.units) {
+      this.spawnMushroom(item.unit, item.x + shiftX, item.y, batch.batchIdx, item.slotKey);
     }
   }
 
@@ -853,7 +987,7 @@ export class BattleWorld {
         const sx = u.x - n.x;
         const sy = u.y - n.y;
         const d2 = sx * sx + sy * sy;
-        const minD = u.radius + n.radius;
+        const minD = (u.radius + n.radius) * 1.25;
         if (d2 > 0.01 && d2 < minD * minD) {
           const d = Math.sqrt(d2);
           const push = (minD - d) / minD;
@@ -864,11 +998,11 @@ export class BattleWorld {
 
       const oldX = u.x;
       const oldY = u.y;
-      const moveVx = moveX * u.speed + sepX * 55;
-      const moveVy = moveY * u.speed + sepY * 55;
+      const moveVx = moveX * u.speed + sepX * 95;
+      const moveVy = moveY * u.speed + sepY * 95;
       const stepX = (moveVx + u.kbVx) * clampedDt;
       const stepY = (moveVy + u.kbVy) * clampedDt;
-      u.x = Math.max(CASTLE_WALL_X + 10, Math.min(BATTLEFIELD_MAX_X, u.x + stepX));
+      u.x = Math.max(BATTLEFIELD_MIN_X, Math.min(BATTLEFIELD_MAX_X, u.x + stepX));
       u.y = Math.max(PLAY_TOP_Y + 12, Math.min(PLAY_BOTTOM_Y - 12, u.y + stepY));
 
       const kbDecay = Math.exp(-14 * clampedDt);
@@ -1106,7 +1240,8 @@ export class BattleWorld {
     // 7. Visual entities (dying units, stuck arrows, loot drops, acid pools, bursts, floating effects)
     this.updateVisualEntities(clampedDt);
 
-    // 8. Check win / loss
+    // 8. Check win / loss (skipped during Constant Warfare menu skirmish)
+    if (this.isMenuSkirmish) return;
     if (this.fortressHp <= 0) {
       this.phase = 'defeat';
       this.onSfx?.('defeat');

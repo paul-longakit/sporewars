@@ -1,10 +1,11 @@
-import type { EnemyKind, UnitKind } from './types';
+import type { BatchGrid, EnemyKind, UnitKind } from './types';
 
 export const WORLD_HEIGHT = 720;
 export const PLAY_TOP_Y = 120;
 export const PLAY_BOTTOM_Y = 620;
 export const CASTLE_WALL_X = 110;
 export const CASTLE_GATE_X = 165;
+export const BATTLEFIELD_MIN_X = 210;
 export const BATTLEFIELD_MAX_X = 2250;
 export const FORTRESS_MAX_HP = 500;
 
@@ -177,11 +178,59 @@ export const CASTLE_DEFENDER_STATS = {
     range: 600,
     aoeRadius: 46,
     projectileSpeed: 780,
-    maxCount: 4,
+    maxCount: 2,
     baseCost: 90,
     costStep: 80,
   },
 };
+
+export function getWallArcherStats(level: number): {
+  count: number;
+  upgradeTier: number;
+  dmg: number;
+  aps: number;
+} {
+  const count = Math.min(CASTLE_DEFENDER_STATS.wallArcher.maxCount, Math.max(0, level));
+  const upgradeTier = Math.max(0, level - CASTLE_DEFENDER_STATS.wallArcher.maxCount);
+  return {
+    count,
+    upgradeTier,
+    dmg: Math.round(CASTLE_DEFENDER_STATS.wallArcher.dmg * (1 + upgradeTier * 0.22)),
+    aps: CASTLE_DEFENDER_STATS.wallArcher.aps * (1 + upgradeTier * 0.06),
+  };
+}
+
+export function getTowerMageStats(level: number): {
+  count: number;
+  upgradeTier: number;
+  dmg: number;
+  aps: number;
+} {
+  const count = Math.min(CASTLE_DEFENDER_STATS.towerMage.maxCount, Math.max(0, level));
+  const upgradeTier = Math.max(0, level - CASTLE_DEFENDER_STATS.towerMage.maxCount);
+  return {
+    count,
+    upgradeTier,
+    dmg: Math.round(CASTLE_DEFENDER_STATS.towerMage.dmg * (1 + upgradeTier * 0.25)),
+    aps: CASTLE_DEFENDER_STATS.towerMage.aps * (1 + upgradeTier * 0.06),
+  };
+}
+
+export function getWallArcherY(index: number, count: number, maxRows = 5): number {
+  const SCALE = 0.04;
+  const TILE = 3.2;
+  const centerY = (PLAY_TOP_Y + PLAY_BOTTOM_Y) * 0.5;
+  const slotHalfZ = Math.max(5, maxRows) * 0.8;
+  const armTiles = Math.max(2, Math.ceil((slotHalfZ + 0.8) / TILE - 0.5));
+  const rampartSpanWorld = (armTiles * TILE - 1.4) / SCALE;
+  return centerY - rampartSpanWorld + (2 * rampartSpanWorld * (index + 0.5)) / Math.max(1, count);
+}
+
+export function canUnlockNextBatch(batches: BatchGrid[]): boolean {
+  if (batches.length === 0) return true;
+  const latest = batches[batches.length - 1];
+  return latest.rows >= MAX_BATCH_ROWS && latest.cols >= MAX_BATCH_COLS;
+}
 
 export function computeDamage(
   rawDmg: number,

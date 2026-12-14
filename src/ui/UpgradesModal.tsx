@@ -4,12 +4,15 @@ import {
   CASTLE_DEFENDER_STATS,
   MAX_BATCH_COLS,
   MAX_BATCH_ROWS,
+  canUnlockNextBatch,
   getBatchUnlockCost,
   getExpandColsCost,
   getExpandRowsCost,
   getGlobalUpgradeCost,
   getTowerMageCost,
+  getTowerMageStats,
   getWallArcherCost,
+  getWallArcherStats,
 } from '../game/config';
 import type { SporewarsSave } from '../game/types';
 import {
@@ -48,20 +51,26 @@ export const UpgradesModal: React.FC<UpgradesModalProps> = ({
   const activeBatch = save.batches[selectedBatchIdx] ?? save.batches[0];
   const budget = save.spirits + save.coins;
 
-  const waCost = getWallArcherCost(save.castleUpgrades.wallArchers);
-  const tmCost = getTowerMageCost(save.castleUpgrades.towerMages);
+  const waLevel = save.castleUpgrades.wallArchers;
+  const tmLevel = save.castleUpgrades.towerMages;
+  const waStats = getWallArcherStats(waLevel);
+  const tmStats = getTowerMageStats(tmLevel);
+  const waCost = getWallArcherCost(waLevel);
+  const tmCost = getTowerMageCost(tmLevel);
   const rowCost = getExpandRowsCost(activeBatch.rows);
   const colCost = getExpandColsCost(activeBatch.cols);
   const batchCost = getBatchUnlockCost(save.batches.length);
+  const batchUnlockReady = canUnlockNextBatch(save.batches);
+  const latestBatch = save.batches[save.batches.length - 1];
 
   const castleAffordable =
-    (save.castleUpgrades.wallArchers < CASTLE_DEFENDER_STATS.wallArcher.maxCount && save.coins >= waCost ? 1 : 0) +
-    (save.castleUpgrades.towerMages < CASTLE_DEFENDER_STATS.towerMage.maxCount && save.coins >= tmCost ? 1 : 0);
+    (save.coins >= waCost ? 1 : 0) +
+    (save.coins >= tmCost ? 1 : 0);
 
   const gridAffordable =
     (activeBatch.rows < MAX_BATCH_ROWS && save.coins >= rowCost ? 1 : 0) +
     (activeBatch.cols < MAX_BATCH_COLS && save.coins >= colCost ? 1 : 0) +
-    (save.coins >= batchCost ? 1 : 0);
+    (batchUnlockReady && save.coins >= batchCost ? 1 : 0);
 
   const globalBases = [30, 35, 45, 40];
   const globalKeys: Array<'hpLevel' | 'atkLevel' | 'deployTimerLevel' | 'lootLevel'> = [
@@ -181,31 +190,41 @@ export const UpgradesModal: React.FC<UpgradesModalProps> = ({
                 <UpgradeRow
                   icon="bow"
                   iconBg="linear-gradient(180deg, var(--wl-emerald-hi), var(--wl-emerald-lo))"
-                  title={`Wall Archer (${save.castleUpgrades.wallArchers}/${CASTLE_DEFENDER_STATS.wallArcher.maxCount})`}
-                  desc="Immortal rampart archer firing steady arrows."
-                  pips={{ current: save.castleUpgrades.wallArchers, max: CASTLE_DEFENDER_STATS.wallArcher.maxCount }}
+                  title={
+                    waStats.count < CASTLE_DEFENDER_STATS.wallArcher.maxCount
+                      ? `Wall Archer (${waStats.count}/${CASTLE_DEFENDER_STATS.wallArcher.maxCount})`
+                      : `Wall Archers (6/6 · Power Lv.${waStats.upgradeTier + 1})`
+                  }
+                  desc={
+                    waStats.count < CASTLE_DEFENDER_STATS.wallArcher.maxCount
+                      ? `Hire rampart archer (${waStats.dmg} dmg). Cap 6, then upgrades power.`
+                      : `Upgrades all 6 Wall Archers (+22% dmg, +6% speed · now ${waStats.dmg} dmg).`
+                  }
+                  pips={{ current: waStats.count, max: CASTLE_DEFENDER_STATS.wallArcher.maxCount }}
                   cost={waCost}
                   costLabel="C"
-                  disabled={
-                    save.castleUpgrades.wallArchers >= CASTLE_DEFENDER_STATS.wallArcher.maxCount ||
-                    save.coins < waCost
-                  }
-                  maxed={save.castleUpgrades.wallArchers >= CASTLE_DEFENDER_STATS.wallArcher.maxCount}
+                  disabled={save.coins < waCost}
+                  maxed={false}
                   onBuy={onBuyWallArcher}
                 />
                 <UpgradeRow
                   icon="staff"
                   iconBg="linear-gradient(180deg, var(--wl-violet-hi), var(--wl-violet-lo))"
-                  title={`Tower Mage (${save.castleUpgrades.towerMages}/${CASTLE_DEFENDER_STATS.towerMage.maxCount})`}
-                  desc="Immortal tower mage casting long-range AoE bolts."
-                  pips={{ current: save.castleUpgrades.towerMages, max: CASTLE_DEFENDER_STATS.towerMage.maxCount }}
+                  title={
+                    tmStats.count < CASTLE_DEFENDER_STATS.towerMage.maxCount
+                      ? `Tower Mage (${tmStats.count}/${CASTLE_DEFENDER_STATS.towerMage.maxCount})`
+                      : `Tower Mages (2/2 · Power Lv.${tmStats.upgradeTier + 1})`
+                  }
+                  desc={
+                    tmStats.count < CASTLE_DEFENDER_STATS.towerMage.maxCount
+                      ? `Station 1 mage per corner tower (North & South · ${tmStats.dmg} AoE dmg).`
+                      : `Upgrades both corner Tower Mages (+25% dmg, +6% speed · now ${tmStats.dmg} dmg).`
+                  }
+                  pips={{ current: tmStats.count, max: CASTLE_DEFENDER_STATS.towerMage.maxCount }}
                   cost={tmCost}
                   costLabel="C"
-                  disabled={
-                    save.castleUpgrades.towerMages >= CASTLE_DEFENDER_STATS.towerMage.maxCount ||
-                    save.coins < tmCost
-                  }
-                  maxed={save.castleUpgrades.towerMages >= CASTLE_DEFENDER_STATS.towerMage.maxCount}
+                  disabled={save.coins < tmCost}
+                  maxed={false}
                   onBuy={onBuyTowerMage}
                 />
               </>
@@ -239,10 +258,14 @@ export const UpgradesModal: React.FC<UpgradesModalProps> = ({
                   icon="castle"
                   iconBg="linear-gradient(180deg, var(--wl-amber-hi), var(--wl-amber-lo))"
                   title={`Unlock Batch ${save.batches.length + 1} (${save.batches.length} active)`}
-                  desc="Expands your inner-castle courtyard to the left (deploys every 10s)."
+                  desc={
+                    batchUnlockReady
+                      ? 'Expands your inner-castle courtyard to the left (deploys every 10s).'
+                      : `Requires Batch ${save.batches.length} maxed first (${latestBatch?.rows ?? 0}/${MAX_BATCH_ROWS} rows, ${latestBatch?.cols ?? 0}/${MAX_BATCH_COLS} cols).`
+                  }
                   cost={batchCost}
                   costLabel="C"
-                  disabled={save.coins < batchCost}
+                  disabled={!batchUnlockReady || save.coins < batchCost}
                   maxed={false}
                   onBuy={onUnlockBatch}
                 />

@@ -2,11 +2,12 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { loadSpriteAtlas, type SpriteAtlas } from './art/svgSprites';
 import { soundEngine } from './game/audio';
 import { CameraController } from './game/camera';
+import { CampaignMap3D, type ProjectedMapNode } from './game/campaignMap3d';
 import {
-  CASTLE_DEFENDER_STATS,
   MAX_BATCH_COLS,
   MAX_BATCH_ROWS,
   UNIT_STATS,
+  canUnlockNextBatch,
   getBatchUnlockCost,
   getExpandColsCost,
   getExpandRowsCost,
@@ -34,6 +35,7 @@ import { AnnouncementRibbon, type RibbonAnnouncement } from './ui/AnnouncementRi
 import { BossHealthBar } from './ui/BossHealthBar';
 import { BottomBattleBar } from './ui/BottomBattleBar';
 import { BottomPrepBar } from './ui/BottomPrepBar';
+import { CampaignMapOverlay } from './ui/CampaignMapOverlay';
 import { ConfirmModal } from './ui/ConfirmModal';
 import { DevDrawer } from './ui/DevDrawer';
 import { HudFxCanvas, type HudFxController } from './ui/HudFxCanvas';
@@ -178,16 +180,10 @@ function countAffordableUpgrades(save: SporewarsSave, selectedBatchIdx: number):
   const budget = save.spirits + save.coins;
   let count = 0;
 
-  if (
-    save.castleUpgrades.wallArchers < CASTLE_DEFENDER_STATS.wallArcher.maxCount &&
-    save.coins >= getWallArcherCost(save.castleUpgrades.wallArchers)
-  ) {
+  if (save.coins >= getWallArcherCost(save.castleUpgrades.wallArchers)) {
     count++;
   }
-  if (
-    save.castleUpgrades.towerMages < CASTLE_DEFENDER_STATS.towerMage.maxCount &&
-    save.coins >= getTowerMageCost(save.castleUpgrades.towerMages)
-  ) {
+  if (save.coins >= getTowerMageCost(save.castleUpgrades.towerMages)) {
     count++;
   }
   if (activeBatch.rows < MAX_BATCH_ROWS && save.coins >= getExpandRowsCost(activeBatch.rows)) {
@@ -196,7 +192,7 @@ function countAffordableUpgrades(save: SporewarsSave, selectedBatchIdx: number):
   if (activeBatch.cols < MAX_BATCH_COLS && save.coins >= getExpandColsCost(activeBatch.cols)) {
     count++;
   }
-  if (save.coins >= getBatchUnlockCost(save.batches.length)) {
+  if (canUnlockNextBatch(save.batches) && save.coins >= getBatchUnlockCost(save.batches.length)) {
     count++;
   }
 
@@ -244,9 +240,11 @@ export const App: React.FC = () => {
 
   const [ready, setReady] = useState(false);
   const [runMode, setRunMode] = useState<'host' | 'mock'>('mock');
-  const [screen, setScreen] = useState<'menu' | 'playing'>('menu');
+  const [screen, setScreen] = useState<'menu' | 'map' | 'playing'>('menu');
   const screenRef = useRef(screen);
   screenRef.current = screen;
+  const campaignMapRef = useRef<CampaignMap3D>(new CampaignMap3D());
+  const [mapNodes, setMapNodes] = useState<ProjectedMapNode[]>([]);
 
   const [stageSelectOpen, setStageSelectOpen] = useState(false);
   const [pauseSettingsOpen, setPauseSettingsOpen] = useState(false);
@@ -275,7 +273,7 @@ export const App: React.FC = () => {
 
   const isPortraitBlocked = layout.isPhone && layout.isPortrait;
   uiPausedRef.current =
-    screen === 'menu' || pauseSettingsOpen || confirmAction !== null || isPortraitBlocked;
+    screen !== 'playing' || pauseSettingsOpen || confirmAction !== null || isPortraitBlocked;
 
   const { isFullscreen, canFullscreen, toggleFullscreen, enterFullscreen } = useAutoFullscreen({
     enabled: saveRef.current.settings.autoFullscreen,
@@ -428,6 +426,41 @@ export const App: React.FC = () => {
       const camera = cameraRef.current;
       const cw = canvas.clientWidth;
       const ch = canvas.clientHeight;
+      const activeScreen = screenRef.current;
+
+      // Campaign Map 2.5D mode (Candy-Crush vertical swipe map for Levels 1–5)
+      if (activeScreen === 'map') {
+        const r3d = renderer3dRef.current;
+        const map3d = campaignMapRef.current;
+        if (r3d) {
+          map3d.ensureBuilt(r3d.getKenneyModels());
+          map3d.update(rawDt, save.highestLevelCleared, save.level);
+          r3d.renderCustomScene(map3d.scene, map3d.camera, cw, ch);
+          hudAccum += rawDt;
+          if (hudAccum >= 0.04) {
+            hudAccum = 0;
+            setMapNodes(map3d.getProjectedNodes(cw, ch, save.highestLevelCleared, save.level));
+          }
+        }
+        return;
+      }
+
+      // Main Menu Constant Warfare background skirmish
+      if (activeScreen === 'menu') {
+        if (!pauseSettingsOpen) {
+          world.stepMenuSkirmish(rawDt);
+        }
+        camera.x += (120 - camera.x) * Math.min(1, rawDt * 4);
+        camera.zoom += (0.95 - camera.zoom) * Math.min(1, rawDt * 4);
+        renderer3dRef.current?.render(cw, ch, world, camera, {
+          save,
+          selectedBatchIdx: 0,
+          highlightedSlots: highlightedSlotsRef.current,
+          mergeableSlots: mergeableSlotsRef.current,
+          mergeVersion: mergeVersionRef.current,
+        });
+        return;
+      }
 
       if (world.phase === 'battle' && !uiPausedRef.current) {
         const speedMult = save.settings.gameSpeed;
@@ -549,7 +582,45 @@ export const App: React.FC = () => {
 
     rafId = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(rafId);
-  }, [ready, layout.isPhone, showRibbon, syncHud, flushPendingLoot]);
+  }, [ready, layout.isPhone, pauseSettingsOpen, showRibbon, syncHud, flushPendingLoot]);
+
+  // Vertical swipe / drag / wheel navigation on the 2.5D Campaign Map
+  useEffect(() => {
+    if (screen !== 'map') return;
+    let dragging = false;
+    let lastY = 0;
+
+    const onPointerDown = (e: PointerEvent) => {
+      if ((e.target as HTMLElement)?.closest('button')) return;
+      dragging = true;
+      lastY = e.clientY;
+    };
+    const onPointerMove = (e: PointerEvent) => {
+      if (!dragging) return;
+      const dy = e.clientY - lastY;
+      lastY = e.clientY;
+      campaignMapRef.current.scrollByPixels(dy);
+    };
+    const onPointerUp = () => {
+      dragging = false;
+    };
+    const onWheel = (e: WheelEvent) => {
+      campaignMapRef.current.scrollByPixels(-e.deltaY * 0.8);
+    };
+
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+    window.addEventListener('wheel', onWheel, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
+      window.removeEventListener('wheel', onWheel);
+    };
+  }, [screen]);
 
   const spendBudget = useCallback((cost: number): boolean => {
     const save = saveRef.current;
@@ -830,8 +901,7 @@ export const App: React.FC = () => {
     setConfirmAction(null);
     setPauseSettingsOpen(false);
     setUpgradesOpen(false);
-    worldRef.current.abortToPrep();
-    cameraRef.current.focusPrepCourtyard(saveRef.current.batches.length);
+    worldRef.current.startMenuSkirmish();
     setScreen('menu');
     saveSystem.save();
     syncHud();
@@ -920,15 +990,38 @@ export const App: React.FC = () => {
 
       {screen === 'menu' && (
         <MainMenu
-          hud={hud}
           layoutMode={layout.layoutMode}
           onPlay={() => {
+            campaignMapRef.current.focusLevel(save.level);
+            setScreen('map');
+            const cw = canvasRef.current?.clientWidth || window.innerWidth;
+            const ch = canvasRef.current?.clientHeight || window.innerHeight;
+            setMapNodes(
+              campaignMapRef.current.getProjectedNodes(cw, ch, save.highestLevelCleared, save.level)
+            );
+          }}
+          onOpenSettings={() => setPauseSettingsOpen(true)}
+        />
+      )}
+
+      {screen === 'map' && (
+        <CampaignMapOverlay
+          nodes={mapNodes}
+          coins={save.coins}
+          spirits={save.spirits}
+          highestLevelCleared={save.highestLevelCleared}
+          onSelectStage={(lvl) => {
+            save.level = lvl;
+            worldRef.current.abortToPrep();
             setScreen('playing');
             cameraRef.current.focusPrepCourtyard(save.batches.length);
+            saveSystem.save();
             syncHud();
           }}
-          onOpenStageSelect={() => setStageSelectOpen(true)}
-          onOpenSettings={() => setPauseSettingsOpen(true)}
+          onBackToMenu={() => {
+            worldRef.current.startMenuSkirmish();
+            setScreen('menu');
+          }}
         />
       )}
 
@@ -1086,10 +1179,7 @@ export const App: React.FC = () => {
           onClose={() => setUpgradesOpen(false)}
           onBuyWallArcher={() => {
             const cost = getWallArcherCost(save.castleUpgrades.wallArchers);
-            if (
-              save.castleUpgrades.wallArchers < CASTLE_DEFENDER_STATS.wallArcher.maxCount &&
-              save.coins >= cost
-            ) {
+            if (save.coins >= cost) {
               save.coins -= cost;
               save.castleUpgrades.wallArchers += 1;
               soundEngine.play('place');
@@ -1099,10 +1189,7 @@ export const App: React.FC = () => {
           }}
           onBuyTowerMage={() => {
             const cost = getTowerMageCost(save.castleUpgrades.towerMages);
-            if (
-              save.castleUpgrades.towerMages < CASTLE_DEFENDER_STATS.towerMage.maxCount &&
-              save.coins >= cost
-            ) {
+            if (save.coins >= cost) {
               save.coins -= cost;
               save.castleUpgrades.towerMages += 1;
               soundEngine.play('place');
@@ -1133,6 +1220,7 @@ export const App: React.FC = () => {
             }
           }}
           onUnlockBatch={() => {
+            if (!canUnlockNextBatch(save.batches)) return;
             const cost = getBatchUnlockCost(save.batches.length);
             if (save.coins >= cost) {
               save.coins -= cost;
