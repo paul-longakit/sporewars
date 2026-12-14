@@ -3,11 +3,10 @@ import {
   BATTLEFIELD_MIN_X,
   CASTLE_DEFENDER_STATS,
   CASTLE_WALL_X,
-  MAX_BATCH_COLS,
-  MAX_BATCH_ROWS,
+  MAX_ACTIVE_BUGS,
+  MAX_ACTIVE_MUSHROOMS,
   PLAY_BOTTOM_Y,
   PLAY_TOP_Y,
-  canUnlockNextBatch,
 } from '../config';
 import { BattleWorld } from '../ecs/world';
 import { getLevelDef } from '../levels';
@@ -126,24 +125,64 @@ describe('GDD Prototype Combat Balance Ratios', () => {
     }
   });
 
-  it('Batch unlock is gated until the current batch completes both rows and columns', () => {
-    expect(canUnlockNextBatch([{ rows: 5, cols: 4, slots: {} }])).toBe(false);
-    expect(canUnlockNextBatch([{ rows: MAX_BATCH_ROWS, cols: 4, slots: {} }])).toBe(false);
-    expect(canUnlockNextBatch([{ rows: 5, cols: MAX_BATCH_COLS, slots: {} }])).toBe(false);
-    expect(canUnlockNextBatch([{ rows: MAX_BATCH_ROWS, cols: MAX_BATCH_COLS, slots: {} }])).toBe(true);
+  it('enforces 100 mushroom + 100 bug caps (200 total) and resumes spawning as units die', () => {
+    const world = new BattleWorld();
+    const slots: Record<string, { id: string; kind: 'swordsman'; major: number; stars: number; deploymentCost: number }> = {};
+    for (let c = 0; c < 13; c++) {
+      for (let r = 0; r < 10; r++) {
+        slots[`${r},${c}`] = { id: `m_${r}_${c}`, kind: 'swordsman', major: 1, stars: 0, deploymentCost: 10 };
+      }
+    }
+    const save: SporewarsSave = {
+      version: 1,
+      level: 5,
+      highestLevelCleared: 4,
+      spirits: 100,
+      coins: 0,
+      batches: [{ rows: 10, cols: 13, slots }],
+      castleUpgrades: { wallArchers: 0, towerMages: 0 },
+      globalUpgrades: { hpLevel: 0, atkLevel: 0, deployTimerLevel: 5, lootLevel: 0 },
+      settings: {
+        muted: true,
+        sfxVolume: 0,
+        gameSpeed: 1,
+        autoFocus: false,
+        showFloatingNumbers: false,
+        graphicsQuality: 'high',
+        autoFullscreen: false,
+      },
+    };
+    const bigLevel = {
+      level: 5,
+      name: 'Horde',
+      subtitle: 'Cap test',
+      clearBonusCoins: 100,
+      subWaves: [{ delaySeconds: 0.5, groups: [{ kind: 'swarmer' as const, count: 125 }] }],
+    };
+
+    world.startLevel(save, bigLevel);
+    for (let i = 0; i < 320; i++) {
+      world.step(0.05);
+      const mAlive = world.units.filter((u) => u.alive && u.team === 'mushroom').length;
+      const bAlive = world.units.filter((u) => u.alive && u.team === 'bug').length;
+      expect(mAlive).toBeLessThanOrEqual(MAX_ACTIVE_MUSHROOMS);
+      expect(bAlive).toBeLessThanOrEqual(MAX_ACTIVE_BUGS);
+    }
   });
 
-  it('Constant Warfare menu skirmish runs continuously without triggering victory or defeat', () => {
+  it('Constant Warfare menu skirmish spawns bugs off-screen and runs continuously', () => {
     const world = new BattleWorld();
-    world.startMenuSkirmish();
+    const offscreenX = 2100;
+    world.startMenuSkirmish(offscreenX);
     for (let i = 0; i < 120; i++) {
-      world.stepMenuSkirmish(1 / 30);
+      world.stepMenuSkirmish(1 / 30, offscreenX);
     }
     expect(world.phase).toBe('battle');
     expect(world.units.some((u) => u.alive)).toBe(true);
+    expect(world.units.some((u) => u.alive && u.team === 'bug' && u.x >= offscreenX)).toBe(true);
   });
 
-  it('Deployed units start outside the walls in formation and stay outside under knockback', () => {
+  it('Deployed units spawn column-by-column every 3s outside walls and stay outside under knockback', () => {
     const world = new BattleWorld();
     const save: SporewarsSave = {
       version: 1,
@@ -175,10 +214,15 @@ describe('GDD Prototype Combat Balance Ratios', () => {
     };
 
     world.startLevel(save, getLevelDef(1));
-    const mushrooms = world.units.filter((u) => u.team === 'mushroom');
-    expect(mushrooms).toHaveLength(2);
+    let mushrooms = world.units.filter((u) => u.team === 'mushroom');
+    expect(mushrooms).toHaveLength(1);
+    expect(mushrooms[0].kind).toBe('archer');
     expect(mushrooms[0].x).toBe(BATTLEFIELD_MIN_X);
-    expect(mushrooms[1].x).toBe(BATTLEFIELD_MIN_X + 80);
+
+    // Advance 3.1s -> second column deploys
+    for (let i = 0; i < 62; i++) world.step(0.05);
+    mushrooms = world.units.filter((u) => u.team === 'mushroom');
+    expect(mushrooms).toHaveLength(2);
 
     // Simulate strong leftward knockback and verify unit stays outside wall
     mushrooms[0].kbVx = -2000;

@@ -12,7 +12,8 @@ interface CampaignMapOverlayProps {
   coins: number;
   spirits: number;
   highestLevelCleared: number;
-  onSelectStage: (level: number) => void;
+  isTouch?: boolean;
+  edgeScrollDir?: -1 | 0 | 1;
   onBackToMenu: () => void;
 }
 
@@ -21,7 +22,8 @@ export const CampaignMapOverlay: React.FC<CampaignMapOverlayProps> = ({
   coins,
   spirits,
   highestLevelCleared,
-  onSelectStage,
+  isTouch = false,
+  edgeScrollDir = 0,
   onBackToMenu,
 }) => {
   return (
@@ -74,83 +76,99 @@ export const CampaignMapOverlay: React.FC<CampaignMapOverlayProps> = ({
         </div>
       </div>
 
-      {/* Projected 2.5D Stage Nodes (Levels 1–5) */}
+      {/* Desktop RTS Top/Bottom Edge-Scroll Indicators */}
+      {!isTouch && edgeScrollDir === -1 && (
+        <div
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+            height: 44,
+            background: 'linear-gradient(180deg, rgba(250, 204, 21, 0.28), transparent)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            color: '#fef08a',
+            fontFamily: 'var(--wl-font-display)',
+            fontSize: 13,
+            fontWeight: 900,
+            pointerEvents: 'none',
+          }}
+        >
+          ▲
+        </div>
+      )}
+      {!isTouch && edgeScrollDir === 1 && (
+        <div
+          style={{
+            position: 'absolute',
+            bottom: 0,
+            left: 0,
+            right: 0,
+            height: 44,
+            background: 'linear-gradient(0deg, rgba(250, 204, 21, 0.28), transparent)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            color: '#fef08a',
+            fontFamily: 'var(--wl-font-display)',
+            fontSize: 13,
+            fontWeight: 900,
+            pointerEvents: 'none',
+          }}
+        >
+          ▼
+        </div>
+      )}
+
+      {/* Projected 2.5D Tower Nameplates (non-blocking so clicks hit the 3D towers directly) */}
       {nodes.map((node) => {
         if (!node.visible) return null;
-        const badgeBg = !node.unlocked
-          ? 'linear-gradient(180deg, #64748b, #334155)'
+        const isHighlighted = node.hovered && node.unlocked;
+        const borderCol = !node.unlocked
+          ? 'rgba(148, 163, 184, 0.45)'
+          : isHighlighted
+          ? '#fde047'
           : node.isCurrent
-          ? 'linear-gradient(180deg, #facc15, #ca8a04)'
+          ? 'rgba(250, 204, 21, 0.75)'
           : node.cleared
-          ? 'linear-gradient(180deg, #4ade80, #16a34a)'
-          : 'linear-gradient(180deg, #38bdf8, #0284c7)';
+          ? 'rgba(74, 222, 128, 0.65)'
+          : 'rgba(56, 189, 248, 0.65)';
 
         return (
-          <button
+          <div
             key={node.level}
-            disabled={!node.unlocked}
-            onClick={(e) => {
-              e.stopPropagation();
-              if (!node.unlocked) return;
-              soundEngine.play('ui_confirm');
-              onSelectStage(node.level);
-            }}
             style={{
               position: 'absolute',
               left: node.x,
               top: node.y,
-              transform: 'translate(-50%, -100%)',
-              pointerEvents: 'auto',
-              cursor: node.unlocked ? 'pointer' : 'not-allowed',
-              border: 'none',
-              background: 'transparent',
-              padding: 0,
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              gap: 4,
-              opacity: node.unlocked ? 1 : 0.72,
+              transform: `translate(-50%, -125%) scale(${isHighlighted ? 1.07 : 1})`,
+              pointerEvents: 'none',
+              opacity: node.unlocked ? 1 : 0.68,
               transition: 'transform 0.12s ease',
             }}
           >
             <div
               style={{
-                width: node.level === 5 ? 54 : 46,
-                height: node.level === 5 ? 54 : 46,
-                borderRadius: '50%',
-                background: badgeBg,
-                border: '3px solid #1e1b18',
-                boxShadow: node.isCurrent
-                  ? '0 0 0 4px rgba(250, 204, 21, 0.45), 0 6px 14px rgba(0,0,0,0.5)'
-                  : '0 6px 12px rgba(0,0,0,0.45)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontFamily: 'var(--wl-font-display)',
-                fontWeight: 900,
-                fontSize: node.level === 5 ? 22 : 19,
-                color: '#1e1b18',
-              }}
-            >
-              {node.unlocked ? node.level : '🔒'}
-            </div>
-            <div
-              style={{
-                background: 'rgba(20, 16, 13, 0.88)',
-                border: '1.5px solid rgba(250, 204, 21, 0.5)',
+                background: isHighlighted ? 'rgba(32, 24, 16, 0.94)' : 'rgba(20, 16, 13, 0.86)',
+                border: `2px solid ${borderCol}`,
                 borderRadius: 10,
                 padding: '3px 10px',
-                color: '#fef3c7',
+                color: node.unlocked ? '#fef3c7' : '#cbd5e1',
                 fontFamily: 'var(--wl-font-display)',
                 fontSize: 12,
                 fontWeight: 800,
                 whiteSpace: 'nowrap',
-                boxShadow: '0 4px 10px rgba(0,0,0,0.4)',
+                boxShadow: isHighlighted
+                  ? '0 0 12px rgba(250, 204, 21, 0.45), 0 4px 10px rgba(0,0,0,0.45)'
+                  : '0 4px 10px rgba(0,0,0,0.4)',
               }}
             >
-              {node.cleared ? '★ ' : ''}Stage {node.level}: {node.name}
+              {!node.unlocked ? '🔒 ' : node.cleared ? '★ ' : node.isCurrent ? '▶ ' : ''}
+              Stage {node.level}: {node.name}
             </div>
-          </button>
+          </div>
         );
       })}
 
@@ -173,7 +191,9 @@ export const CampaignMapOverlay: React.FC<CampaignMapOverlayProps> = ({
           pointerEvents: 'none',
         }}
       >
-        ↕ Drag or Swipe Up / Down to explore Stages 1–5 ({highestLevelCleared}/5 Cleared)
+        {isTouch
+          ? `↕ Swipe Up / Down · Tap a Tower to deploy (${highestLevelCleared}/5 Cleared)`
+          : `🖱 Move cursor to top/bottom edge to scroll · Click a Tower to deploy (${highestLevelCleared}/5 Cleared)`}
       </div>
     </div>
   );

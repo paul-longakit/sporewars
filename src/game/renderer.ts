@@ -9,7 +9,7 @@ import {
 } from './config';
 import type { CameraController } from './camera';
 import { BattleWorld, getSlotWorldPos } from './ecs/world';
-import { formatTier } from './merge';
+import { getStarDisplay } from './merge';
 import type { PlacedUnit, SporewarsSave } from './types';
 
 export interface PrepRenderState {
@@ -52,7 +52,7 @@ export function renderGameFrame(
   ctx.translate(-camera.x, -camera.y);
 
   // Inner-castle courtyard stone floor (left of castle wall)
-  const minWorldX = camera.getMinWorldX(prep.save.batches.length);
+  const minWorldX = camera.getMinWorldX(prep.save.batches[0]?.cols ?? 4);
   const maxRows = Math.max(5, ...prep.save.batches.map((b) => b.rows));
   const centerY = (PLAY_TOP_Y + PLAY_BOTTOM_Y) * 0.5;
   const courtyardHalfH = Math.max((PLAY_BOTTOM_Y - PLAY_TOP_Y) * 0.5 + 26, maxRows * 20 + 26);
@@ -159,8 +159,9 @@ export function renderGameFrame(
       }
 
       // Tier / star tag on upgraded mushrooms
-      if (u.team === 'mushroom' && (u.major > 1 || u.stars > 0)) {
-        drawTierBadge(ctx, u.x, u.y - drawSize * 0.65 - 12, formatTier(u));
+      if (u.team === 'mushroom') {
+        const disp = getStarDisplay(u.major, u.stars);
+        if (disp) drawTierBadge(ctx, u.x, u.y - drawSize * 0.65 - 12, '★'.repeat(disp.count));
       }
     }
   }
@@ -281,8 +282,9 @@ function drawPrepGrid(
           if (img) {
             ctx.drawImage(img, pos.x - 19, pos.y - 22, 38, 38);
           }
-          if (unit.major > 1 || unit.stars > 0) {
-            drawTierBadge(ctx, pos.x, pos.y - 14, formatTier(unit));
+          const disp = getStarDisplay(unit.major, unit.stars);
+          if (disp) {
+            drawTierBadge(ctx, pos.x, pos.y - 14, '★'.repeat(disp.count));
           }
         }
       }

@@ -10,7 +10,7 @@ interface DevDrawerProps {
   onClose: () => void;
   onJumpLevel: (lvl: number) => void;
   onAddCurrency: (spirits: number, coins: number) => void;
-  onAddBatch: () => void;
+  onAddColumn: () => void;
   onRunDuel: (preset: '1v1' | '1v10' | '3v1') => void;
   onResetSave: () => void;
 }
@@ -22,7 +22,7 @@ export const DevDrawer: React.FC<DevDrawerProps> = ({
   onClose,
   onJumpLevel,
   onAddCurrency,
-  onAddBatch,
+  onAddColumn,
   onRunDuel,
   onResetSave,
 }) => {
@@ -115,10 +115,10 @@ export const DevDrawer: React.FC<DevDrawerProps> = ({
         style={{ minHeight: 32, fontSize: 12.5 }}
         onClick={() => {
           soundEngine.play('ui_confirm');
-          onAddBatch();
+          onAddColumn();
         }}
       >
-        +1 Batch (Expand Left)
+        +1 Column (Expand Left)
       </button>
 
       <div style={{ fontWeight: 700, color: '#D8CCB8' }}>Balance Duels:</div>

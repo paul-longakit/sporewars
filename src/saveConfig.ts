@@ -1,5 +1,19 @@
+import { MAX_GRID_ROWS } from './game/config';
 import { createSaveSystem, fillMissing } from './helpers/save';
-import type { BatchGrid, SporewarsSave } from './game/types';
+import type { BatchGrid, PlacedUnit, SporewarsSave } from './game/types';
+
+export function expandGridColumns(grid: BatchGrid, addCols = 1): void {
+  if (addCols <= 0) return;
+  const shifted: Record<string, PlacedUnit> = {};
+  for (const [key, unit] of Object.entries(grid.slots)) {
+    const [r, c] = key.split(',').map(Number);
+    if (Number.isFinite(r) && Number.isFinite(c)) {
+      shifted[`${r},${c + addCols}`] = unit;
+    }
+  }
+  grid.slots = shifted;
+  grid.cols += addCols;
+}
 
 function createStarterBatch(): BatchGrid {
   return {
@@ -57,11 +71,48 @@ export function validateSave(s: SporewarsSave, def: SporewarsSave): void {
   if (!Array.isArray(s.batches) || s.batches.length === 0) {
     s.batches = def.batches;
   } else {
-    s.batches = s.batches.map((b) => ({
-      rows: typeof b?.rows === 'number' ? Math.max(5, Math.min(20, b.rows)) : 5,
-      cols: typeof b?.cols === 'number' ? Math.max(4, Math.min(10, b.cols)) : 4,
-      slots: b?.slots && typeof b.slots === 'object' ? b.slots : {},
-    }));
+    const totalCols = Math.max(
+      4,
+      s.batches.reduce(
+        (sum, b) => sum + (typeof b?.cols === 'number' ? Math.max(4, Math.floor(b.cols)) : 4),
+        0
+      )
+    );
+    const maxRows = Math.max(
+      5,
+      Math.min(
+        MAX_GRID_ROWS,
+        s.batches.reduce(
+          (m, b) => Math.max(m, typeof b?.rows === 'number' ? Math.floor(b.rows) : 5),
+          5
+        )
+      )
+    );
+    const mergedSlots: Record<string, PlacedUnit> = {};
+    let rightColEnd = totalCols;
+    for (let bIdx = 0; bIdx < s.batches.length; bIdx++) {
+      const b = s.batches[bIdx];
+      const bCols = typeof b?.cols === 'number' ? Math.max(4, Math.floor(b.cols)) : 4;
+      const colOffset = rightColEnd - bCols;
+      const slots = b?.slots && typeof b.slots === 'object' ? b.slots : {};
+      for (const [key, unit] of Object.entries(slots)) {
+        const [r, c] = key.split(',').map(Number);
+        if (
+          Number.isFinite(r) &&
+          Number.isFinite(c) &&
+          r >= 0 &&
+          r < maxRows &&
+          c >= 0 &&
+          c < bCols
+        ) {
+          mergedSlots[`${r},${colOffset + c}`] = unit;
+        } else if (unit && typeof unit.deploymentCost === 'number' && unit.deploymentCost > 0) {
+          s.spirits += unit.deploymentCost;
+        }
+      }
+      rightColEnd = colOffset;
+    }
+    s.batches = [{ rows: maxRows, cols: totalCols, slots: mergedSlots }];
   }
 
   if (typeof s.castleUpgrades !== 'object' || !s.castleUpgrades) {

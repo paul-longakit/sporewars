@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canMerge, countMergeablePairs, formatTier, mergePair, mergeSlotsInBatch } from '../merge';
+import { canMerge, countMergeablePairs, formatTier, getStarDisplay, mergePair, mergeSlotsInBatch } from '../merge';
 import type { BatchGrid, PlacedUnit } from '../types';
 
 function makeUnit(kind: PlacedUnit['kind'], major = 1, stars = 0, cost = 10): PlacedUnit {
@@ -57,5 +57,15 @@ describe('Star-Merge Evolution System', () => {
     expect(Object.keys(batch.slots)).toHaveLength(2);
     expect(formatTier(batch.slots['0,3'])).toBe('1.1');
     expect(formatTier(batch.slots['2,3'])).toBe('1.1');
+  });
+
+  it('maps major/stars to color-tiered StarDisplay without numeric badges', () => {
+    expect(getStarDisplay(1, 0)).toBeNull();
+    expect(getStarDisplay(1, 1)).toEqual({ count: 1, tier: 1 });
+    expect(getStarDisplay(1, 4)).toEqual({ count: 4, tier: 1 });
+    expect(getStarDisplay(2, 0)).toEqual({ count: 1, tier: 2 });
+    expect(getStarDisplay(2, 4)).toEqual({ count: 5, tier: 2 });
+    expect(getStarDisplay(3, 0)).toEqual({ count: 1, tier: 3 });
+    expect(getStarDisplay(4, 2)).toEqual({ count: 3, tier: 4 });
   });
 });

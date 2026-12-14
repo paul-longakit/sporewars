@@ -133,4 +133,43 @@ describe('GestureStateMachine', () => {
     fsm.pointerCancel();
     vi.useRealTimers();
   });
+
+  it('routes drag to unitDrag when canStartUnitDrag is true, otherwise pans', () => {
+    const onTap = vi.fn();
+    const onPanDelta = vi.fn();
+    const onUnitDragStart = vi.fn();
+    const onUnitDragMove = vi.fn();
+    const onUnitDragEnd = vi.fn();
+
+    const fsm = new GestureStateMachine({
+      isInteractive: () => true,
+      onTap,
+      onLongPress: vi.fn(),
+      onPanDelta,
+      onPanRelease: vi.fn(),
+      onPinchZoom: vi.fn(),
+      canStartUnitDrag: (sx) => sx < 200,
+      onUnitDragStart,
+      onUnitDragMove,
+      onUnitDragEnd,
+    });
+
+    // Dragging an occupied unit (startX < 200)
+    fsm.pointerDown(1, 100, 100, 'mouse', 0, 0);
+    fsm.pointerMove(1, 125, 110, 'mouse', 16);
+    fsm.pointerUp(1);
+    expect(onUnitDragStart).toHaveBeenCalledWith(100, 100);
+    expect(onUnitDragMove).toHaveBeenCalledWith(125, 110);
+    expect(onUnitDragEnd).toHaveBeenCalledWith(125, 110, false);
+    expect(onPanDelta).not.toHaveBeenCalled();
+    expect(onTap).not.toHaveBeenCalled();
+
+    // Dragging empty ground (startX >= 200) pans camera
+    onUnitDragStart.mockClear();
+    fsm.pointerDown(2, 300, 100, 'mouse', 0, 50);
+    fsm.pointerMove(2, 330, 100, 'mouse', 66);
+    fsm.pointerUp(2);
+    expect(onUnitDragStart).not.toHaveBeenCalled();
+    expect(onPanDelta).toHaveBeenCalledWith(-30);
+  });
 });

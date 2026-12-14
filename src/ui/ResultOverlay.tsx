@@ -6,6 +6,7 @@ import { BeetleEmblemSvg, MasteryStarSvg, RibbonHeaderSvg } from './woodlandSvg'
 interface ResultOverlayProps {
   hud: HudSnapshot;
   onReturnToPrep: () => void;
+  onReturnToMap: () => void;
   onReplayStage: () => void;
   onQuitToMenu: () => void;
 }
@@ -28,8 +29,8 @@ function getDefeatTip(level: number): string {
 export const ResultOverlay: React.FC<ResultOverlayProps> = ({
   hud,
   onReturnToPrep,
+  onReturnToMap,
   onReplayStage,
-  onQuitToMenu,
 }) => {
   if (hud.phase !== 'victory' && hud.phase !== 'defeat') return null;
   const isVictory = hud.phase === 'victory';
@@ -165,10 +166,10 @@ export const ResultOverlay: React.FC<ResultOverlayProps> = ({
                   style={{ flex: 1.2 }}
                   onClick={() => {
                     soundEngine.play('ui_confirm');
-                    onReturnToPrep();
+                    onReturnToMap();
                   }}
                 >
-                  NEXT STAGE
+                  RETURN TO MAP
                 </button>
               </>
             ) : (
@@ -178,10 +179,10 @@ export const ResultOverlay: React.FC<ResultOverlayProps> = ({
                   style={{ flex: 1 }}
                   onClick={() => {
                     soundEngine.play('ui_back');
-                    onQuitToMenu();
+                    onReturnToMap();
                   }}
                 >
-                  MAIN MENU
+                  RETURN TO MAP
                 </button>
                 <button
                   className="wl-btn wl-btn-crimson"

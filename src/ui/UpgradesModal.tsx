@@ -2,10 +2,7 @@ import React, { useState } from 'react';
 import { soundEngine } from '../game/audio';
 import {
   CASTLE_DEFENDER_STATS,
-  MAX_BATCH_COLS,
-  MAX_BATCH_ROWS,
-  canUnlockNextBatch,
-  getBatchUnlockCost,
+  MAX_GRID_ROWS,
   getExpandColsCost,
   getExpandRowsCost,
   getGlobalUpgradeCost,
@@ -26,29 +23,25 @@ import {
 
 interface UpgradesModalProps {
   save: SporewarsSave;
-  selectedBatchIdx: number;
   onClose: () => void;
   onBuyWallArcher: () => void;
   onBuyTowerMage: () => void;
   onExpandRows: () => void;
   onExpandCols: () => void;
-  onUnlockBatch: () => void;
   onBuyGlobal: (key: 'hpLevel' | 'atkLevel' | 'deployTimerLevel' | 'lootLevel') => void;
 }
 
 export const UpgradesModal: React.FC<UpgradesModalProps> = ({
   save,
-  selectedBatchIdx,
   onClose,
   onBuyWallArcher,
   onBuyTowerMage,
   onExpandRows,
   onExpandCols,
-  onUnlockBatch,
   onBuyGlobal,
 }) => {
   const [tab, setTab] = useState<'castle' | 'grid' | 'global'>('castle');
-  const activeBatch = save.batches[selectedBatchIdx] ?? save.batches[0];
+  const grid = save.batches[0];
   const budget = save.spirits + save.coins;
 
   const waLevel = save.castleUpgrades.wallArchers;
@@ -57,20 +50,16 @@ export const UpgradesModal: React.FC<UpgradesModalProps> = ({
   const tmStats = getTowerMageStats(tmLevel);
   const waCost = getWallArcherCost(waLevel);
   const tmCost = getTowerMageCost(tmLevel);
-  const rowCost = getExpandRowsCost(activeBatch.rows);
-  const colCost = getExpandColsCost(activeBatch.cols);
-  const batchCost = getBatchUnlockCost(save.batches.length);
-  const batchUnlockReady = canUnlockNextBatch(save.batches);
-  const latestBatch = save.batches[save.batches.length - 1];
+  const rowCost = getExpandRowsCost(grid.rows);
+  const colCost = getExpandColsCost(grid.cols);
 
   const castleAffordable =
     (save.coins >= waCost ? 1 : 0) +
     (save.coins >= tmCost ? 1 : 0);
 
   const gridAffordable =
-    (activeBatch.rows < MAX_BATCH_ROWS && save.coins >= rowCost ? 1 : 0) +
-    (activeBatch.cols < MAX_BATCH_COLS && save.coins >= colCost ? 1 : 0) +
-    (batchUnlockReady && save.coins >= batchCost ? 1 : 0);
+    (grid.rows < MAX_GRID_ROWS && save.coins >= rowCost ? 1 : 0) +
+    (save.coins >= colCost ? 1 : 0);
 
   const globalBases = [30, 35, 45, 40];
   const globalKeys: Array<'hpLevel' | 'atkLevel' | 'deployTimerLevel' | 'lootLevel'> = [
@@ -146,7 +135,7 @@ export const UpgradesModal: React.FC<UpgradesModalProps> = ({
                   setTab('grid');
                 }}
               >
-                GRID &amp; BATCHES
+                COURTYARD GRID
                 {gridAffordable > 0 && <span className="wl-tab-badge">{gridAffordable}</span>}
               </button>
 
@@ -235,39 +224,24 @@ export const UpgradesModal: React.FC<UpgradesModalProps> = ({
                 <UpgradeRow
                   icon="grid"
                   iconBg="linear-gradient(180deg, var(--wl-stone-hi), var(--wl-stone-lo))"
-                  title={`Batch ${selectedBatchIdx + 1} Rows (${activeBatch.rows}/${MAX_BATCH_ROWS})`}
-                  desc="Add +2 rows to the active courtyard batch."
+                  title={`Courtyard Rows (${grid.rows}/${MAX_GRID_ROWS})`}
+                  desc="Add +1 row to your battle formation grid (max 10)."
                   cost={rowCost}
                   costLabel="C"
-                  disabled={activeBatch.rows >= MAX_BATCH_ROWS || save.coins < rowCost}
-                  maxed={activeBatch.rows >= MAX_BATCH_ROWS}
+                  disabled={grid.rows >= MAX_GRID_ROWS || save.coins < rowCost}
+                  maxed={grid.rows >= MAX_GRID_ROWS}
                   onBuy={onExpandRows}
                 />
                 <UpgradeRow
                   icon="grid"
                   iconBg="linear-gradient(180deg, var(--wl-timber-hi), var(--wl-timber-lo))"
-                  title={`Batch ${selectedBatchIdx + 1} Columns (${activeBatch.cols}/${MAX_BATCH_COLS})`}
-                  desc="Add +1 column to the active courtyard batch."
+                  title={`Courtyard Columns (${grid.cols} · ∞)`}
+                  desc="Add +1 column to the left (deploys every 3s, no limit)."
                   cost={colCost}
                   costLabel="C"
-                  disabled={activeBatch.cols >= MAX_BATCH_COLS || save.coins < colCost}
-                  maxed={activeBatch.cols >= MAX_BATCH_COLS}
-                  onBuy={onExpandCols}
-                />
-                <UpgradeRow
-                  icon="castle"
-                  iconBg="linear-gradient(180deg, var(--wl-amber-hi), var(--wl-amber-lo))"
-                  title={`Unlock Batch ${save.batches.length + 1} (${save.batches.length} active)`}
-                  desc={
-                    batchUnlockReady
-                      ? 'Expands your inner-castle courtyard to the left (deploys every 10s).'
-                      : `Requires Batch ${save.batches.length} maxed first (${latestBatch?.rows ?? 0}/${MAX_BATCH_ROWS} rows, ${latestBatch?.cols ?? 0}/${MAX_BATCH_COLS} cols).`
-                  }
-                  cost={batchCost}
-                  costLabel="C"
-                  disabled={!batchUnlockReady || save.coins < batchCost}
+                  disabled={save.coins < colCost}
                   maxed={false}
-                  onBuy={onUnlockBatch}
+                  onBuy={onExpandCols}
                 />
               </>
             )}
@@ -297,7 +271,7 @@ export const UpgradesModal: React.FC<UpgradesModalProps> = ({
                       icon: 'clock',
                       iconBg: 'linear-gradient(180deg, var(--wl-emerald-hi), var(--wl-emerald-lo))',
                       title: `Swift March (Lv ${save.globalUpgrades.deployTimerLevel})`,
-                      desc: '-0.8s batch deploy interval (min 4.0s).',
+                      desc: '-0.2s column deploy interval (min 1.0s).',
                       base: 45,
                     },
                     {

@@ -8,6 +8,10 @@ export interface CanvasGestureCallbacks {
   onPinchZoom: (scaleRatio: number, midClientX: number, midDx: number) => void;
   onHoverMove?: (clientX: number, clientY: number) => void;
   onHoverLeave?: () => void;
+  canStartUnitDrag?: (startClientX: number, startClientY: number) => boolean;
+  onUnitDragStart?: (startClientX: number, startClientY: number) => void;
+  onUnitDragMove?: (clientX: number, clientY: number) => void;
+  onUnitDragEnd?: (clientX: number, clientY: number, cancelled: boolean) => void;
 }
 
 export interface PointerSample {
@@ -27,7 +31,7 @@ const LONG_PRESS_MS = 420;
 
 export class GestureStateMachine {
   private readonly pointers = new Map<number, PointerSample>();
-  private mode: 'idle' | 'pending' | 'pan' | 'pinch' = 'idle';
+  private mode: 'idle' | 'pending' | 'pan' | 'pinch' | 'unitDrag' = 'idle';
   private suppressedTap = false;
   private vx = 0;
   private prevPinchDist = 0;
@@ -95,6 +99,9 @@ export class GestureStateMachine {
       }
     } else if (this.pointers.size >= 2) {
       this.clearLongPress();
+      if (this.mode === 'unitDrag') {
+        this.callbacks.onUnitDragEnd?.(x, y, true);
+      }
       this.mode = 'pinch';
       this.suppressedTap = true;
       const metrics = this.getPinchMetrics();
@@ -138,12 +145,23 @@ export class GestureStateMachine {
       const distFromStart = Math.hypot(x - p.startX, y - p.startY);
       if (distFromStart >= threshold) {
         this.clearLongPress();
-        this.mode = 'pan';
         this.suppressedTap = true;
-        this.callbacks.onPanStart?.();
-        const totalDx = x - p.startX;
-        this.callbacks.onPanDelta(-totalDx);
+        if (this.callbacks.canStartUnitDrag?.(p.startX, p.startY)) {
+          this.mode = 'unitDrag';
+          this.callbacks.onUnitDragStart?.(p.startX, p.startY);
+          this.callbacks.onUnitDragMove?.(x, y);
+        } else {
+          this.mode = 'pan';
+          this.callbacks.onPanStart?.();
+          const totalDx = x - p.startX;
+          this.callbacks.onPanDelta(-totalDx);
+        }
       }
+      return;
+    }
+
+    if (this.mode === 'unitDrag') {
+      this.callbacks.onUnitDragMove?.(x, y);
       return;
     }
 
@@ -165,6 +183,8 @@ export class GestureStateMachine {
         this.callbacks.onTap(p.x, p.y, false);
       } else if (this.mode === 'pan') {
         this.callbacks.onPanRelease(-this.vx);
+      } else if (this.mode === 'unitDrag') {
+        this.callbacks.onUnitDragEnd?.(p.x, p.y, false);
       }
       this.mode = 'idle';
       this.vx = 0;
@@ -177,6 +197,9 @@ export class GestureStateMachine {
 
   pointerCancel(): void {
     this.clearLongPress();
+    if (this.mode === 'unitDrag') {
+      this.callbacks.onUnitDragEnd?.(0, 0, true);
+    }
     this.pointers.clear();
     this.mode = 'idle';
     this.vx = 0;

@@ -18,6 +18,7 @@ interface PauseSettingsModalProps {
   onToggleAutoFullscreen?: () => void;
   onOpenDev: () => void;
   onAbandonWave?: () => void;
+  onReturnToMap?: () => void;
   onQuitToMenu?: () => void;
 }
 
@@ -36,6 +37,7 @@ export const PauseSettingsModal: React.FC<PauseSettingsModalProps> = ({
   onToggleAutoFullscreen,
   onOpenDev,
   onAbandonWave,
+  onReturnToMap,
   onQuitToMenu,
 }) => {
   const volPct = Math.round(settings.sfxVolume * 100);
@@ -233,6 +235,18 @@ export const PauseSettingsModal: React.FC<PauseSettingsModalProps> = ({
               </button>
             ) : (
               <>
+                {onReturnToMap && (
+                  <button
+                    className="wl-btn wl-btn-parchment"
+                    style={{ flex: 1, minWidth: 110 }}
+                    onClick={() => {
+                      soundEngine.play('ui_back');
+                      onReturnToMap();
+                    }}
+                  >
+                    CAMPAIGN MAP
+                  </button>
+                )}
                 {onQuitToMenu && (
                   <button
                     className="wl-btn wl-btn-parchment"

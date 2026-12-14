@@ -4,11 +4,8 @@ import { soundEngine } from './game/audio';
 import { CameraController } from './game/camera';
 import { CampaignMap3D, type ProjectedMapNode } from './game/campaignMap3d';
 import {
-  MAX_BATCH_COLS,
-  MAX_BATCH_ROWS,
+  MAX_GRID_ROWS,
   UNIT_STATS,
-  canUnlockNextBatch,
-  getBatchUnlockCost,
   getExpandColsCost,
   getExpandRowsCost,
   getGlobalUpgradeCost,
@@ -17,8 +14,8 @@ import {
 } from './game/config';
 import { BattleWorld, getSlotWorldPos } from './game/ecs/world';
 import { getLevelDef } from './game/levels';
-import { countMergeablePairs, mergeSlotsInBatch } from './game/merge';
-import { ThreeRenderer25D } from './game/renderer3d';
+import { canMerge, countMergeablePairs, mergePair, mergeSlotsInBatch } from './game/merge';
+import { ThreeRenderer25D, type DragRenderState } from './game/renderer3d';
 import type {
   BatchGrid,
   HudSnapshot,
@@ -29,7 +26,7 @@ import type {
 import { attachCanvasGestures } from './helpers/canvasGestures';
 import { useAutoFullscreen } from './helpers/fullscreen';
 import { hapticTick, usePlatformLayout } from './helpers/platform';
-import { defaultSave, resetSaveProgress, saveSystem } from './saveConfig';
+import { defaultSave, expandGridColumns, resetSaveProgress, saveSystem } from './saveConfig';
 import { attachGameLifecycles, initRundotHost } from './sdk/rundot';
 import { AnnouncementRibbon, type RibbonAnnouncement } from './ui/AnnouncementRibbon';
 import { BossHealthBar } from './ui/BossHealthBar';
@@ -175,8 +172,8 @@ function buildHudSnapshot(
   };
 }
 
-function countAffordableUpgrades(save: SporewarsSave, selectedBatchIdx: number): number {
-  const activeBatch = save.batches[selectedBatchIdx] ?? save.batches[0];
+function countAffordableUpgrades(save: SporewarsSave): number {
+  const grid = save.batches[0];
   const budget = save.spirits + save.coins;
   let count = 0;
 
@@ -186,13 +183,10 @@ function countAffordableUpgrades(save: SporewarsSave, selectedBatchIdx: number):
   if (save.coins >= getTowerMageCost(save.castleUpgrades.towerMages)) {
     count++;
   }
-  if (activeBatch.rows < MAX_BATCH_ROWS && save.coins >= getExpandRowsCost(activeBatch.rows)) {
+  if (grid && grid.rows < MAX_GRID_ROWS && save.coins >= getExpandRowsCost(grid.rows)) {
     count++;
   }
-  if (activeBatch.cols < MAX_BATCH_COLS && save.coins >= getExpandColsCost(activeBatch.cols)) {
-    count++;
-  }
-  if (canUnlockNextBatch(save.batches) && save.coins >= getBatchUnlockCost(save.batches.length)) {
+  if (grid && save.coins >= getExpandColsCost(grid.cols)) {
     count++;
   }
 
@@ -229,6 +223,7 @@ export const App: React.FC = () => {
   const mergeableSlotsRef = useRef<Set<string>>(new Set());
   const mergeVersionRef = useRef(0);
   const highlightedSlotsRef = useRef<Set<string>>(new Set());
+  const dragStateRef = useRef<DragRenderState | null>(null);
 
   const coinPillRef = useRef<HTMLSpanElement | null>(null);
   const spiritPillRef = useRef<HTMLSpanElement | null>(null);
@@ -245,6 +240,7 @@ export const App: React.FC = () => {
   screenRef.current = screen;
   const campaignMapRef = useRef<CampaignMap3D>(new CampaignMap3D());
   const [mapNodes, setMapNodes] = useState<ProjectedMapNode[]>([]);
+  const [mapEdgeScrollDir, setMapEdgeScrollDir] = useState<-1 | 0 | 1>(0);
 
   const [stageSelectOpen, setStageSelectOpen] = useState(false);
   const [pauseSettingsOpen, setPauseSettingsOpen] = useState(false);
@@ -258,10 +254,6 @@ export const App: React.FC = () => {
   const [selectionMode, setSelectionMode] = useState<SelectionMode>('single');
   const selectionModeRef = useRef(selectionMode);
   selectionModeRef.current = selectionMode;
-
-  const [selectedBatchIdx, setSelectedBatchIdx] = useState(0);
-  const selectedBatchIdxRef = useRef(selectedBatchIdx);
-  selectedBatchIdxRef.current = selectedBatchIdx;
 
   const [upgradesOpen, setUpgradesOpen] = useState(false);
   const [devOpen, setDevOpen] = useState(false);
@@ -364,7 +356,7 @@ export const App: React.FC = () => {
       atlasRef.current = atlas;
       soundEngine.muted = loadedSave.settings.muted;
       soundEngine.setVolume(loadedSave.settings.sfxVolume);
-      cameraRef.current.focusPrepCourtyard(loadedSave.batches.length);
+      cameraRef.current.focusPrepCourtyard(loadedSave.batches[0]?.cols ?? 4);
 
       saveSystem.attachLifecycleFlush();
       saveSystem.exposeConsoleHelpers('sporewarsSave');
@@ -447,14 +439,16 @@ export const App: React.FC = () => {
 
       // Main Menu Constant Warfare background skirmish
       if (activeScreen === 'menu') {
+        const baseScale = Math.max(0.01, ch / 720);
+        const worldSpan = cw / (baseScale * Math.max(0.55, camera.zoom));
+        const offscreenRightX = camera.x + worldSpan + 140;
         if (!pauseSettingsOpen) {
-          world.stepMenuSkirmish(rawDt);
+          world.stepMenuSkirmish(rawDt, offscreenRightX);
         }
         camera.x += (120 - camera.x) * Math.min(1, rawDt * 4);
         camera.zoom += (0.95 - camera.zoom) * Math.min(1, rawDt * 4);
         renderer3dRef.current?.render(cw, ch, world, camera, {
           save,
-          selectedBatchIdx: 0,
           highlightedSlots: highlightedSlotsRef.current,
           mergeableSlots: mergeableSlotsRef.current,
           mergeVersion: mergeVersionRef.current,
@@ -496,7 +490,8 @@ export const App: React.FC = () => {
       if (keysRef.current.has('ArrowRight') || keysRef.current.has('KeyD')) panDir = 1;
       if (uiPausedRef.current) panDir = 0;
 
-      camera.update(rawDt, cw, ch, save.batches.length, {
+      const gridCols = save.batches[0]?.cols ?? 4;
+      camera.update(rawDt, cw, ch, gridCols, {
         isBattle: world.phase === 'battle',
         autoFocus: save.settings.autoFocus,
         frontline: world.getFrontlineBounds(),
@@ -507,10 +502,10 @@ export const App: React.FC = () => {
 
       renderer3dRef.current?.render(cw, ch, world, camera, {
         save,
-        selectedBatchIdx: selectedBatchIdxRef.current,
         highlightedSlots: highlightedSlotsRef.current,
         mergeableSlots: mergeableSlotsRef.current,
         mergeVersion: mergeVersionRef.current,
+        dragState: dragStateRef.current,
       });
 
       const launched = world.drainLaunchedLoot();
@@ -584,28 +579,83 @@ export const App: React.FC = () => {
     return () => cancelAnimationFrame(rafId);
   }, [ready, layout.isPhone, pauseSettingsOpen, showRibbon, syncHud, flushPendingLoot]);
 
-  // Vertical swipe / drag / wheel navigation on the 2.5D Campaign Map
+  // 2.5D Campaign Map: clickable 3D towers, desktop RTS top/bottom edge-scroll, and touch swipe/wheel
   useEffect(() => {
     if (screen !== 'map') return;
     let dragging = false;
+    let startX = 0;
+    let startY = 0;
     let lastY = 0;
+    let lastEdgeDir: -1 | 0 | 1 = 0;
+    const map3d = campaignMapRef.current;
+
+    const updateEdgeDir = (dir: -1 | 0 | 1) => {
+      if (dir !== lastEdgeDir) {
+        lastEdgeDir = dir;
+        map3d.setEdgeScrollDir(dir);
+        setMapEdgeScrollDir(dir);
+      }
+    };
 
     const onPointerDown = (e: PointerEvent) => {
       if ((e.target as HTMLElement)?.closest('button')) return;
       dragging = true;
+      startX = e.clientX;
+      startY = e.clientY;
       lastY = e.clientY;
     };
     const onPointerMove = (e: PointerEvent) => {
-      if (!dragging) return;
-      const dy = e.clientY - lastY;
-      lastY = e.clientY;
-      campaignMapRef.current.scrollByPixels(dy);
+      if (dragging) {
+        const dy = e.clientY - lastY;
+        lastY = e.clientY;
+        map3d.scrollByPixels(dy);
+        return;
+      }
+      if (!layout.isTouch) {
+        const canvas = canvasRef.current;
+        if (canvas) {
+          const hit = map3d.pickStageAt(e.clientX, e.clientY, canvas.getBoundingClientRect());
+          map3d.setHoveredLevel(hit);
+          const unlocked = hit !== null && hit <= saveRef.current.highestLevelCleared + 1;
+          canvas.style.cursor = unlocked ? 'pointer' : 'default';
+        }
+        const dir: -1 | 0 | 1 =
+          e.clientY < 56 ? -1 : e.clientY > window.innerHeight - 56 ? 1 : 0;
+        updateEdgeDir(dir);
+      }
     };
-    const onPointerUp = () => {
+    const onPointerUp = (e: PointerEvent) => {
+      if (!dragging) return;
       dragging = false;
+      const moved = Math.hypot(e.clientX - startX, e.clientY - startY);
+      if (moved < 8) {
+        const canvas = canvasRef.current;
+        if (canvas) {
+          const hit = map3d.pickStageAt(e.clientX, e.clientY, canvas.getBoundingClientRect());
+          if (hit !== null) {
+            const save = saveRef.current;
+            if (hit <= save.highestLevelCleared + 1) {
+              soundEngine.play('ui_confirm');
+              save.level = hit;
+              worldRef.current.abortToPrep();
+              setScreen('playing');
+              cameraRef.current.focusPrepCourtyard(save.batches[0]?.cols ?? 4);
+              saveSystem.save();
+              syncHud();
+            } else {
+              soundEngine.play('ui_error');
+            }
+          }
+        }
+      }
     };
     const onWheel = (e: WheelEvent) => {
-      campaignMapRef.current.scrollByPixels(-e.deltaY * 0.8);
+      map3d.scrollByPixels(-e.deltaY * 0.8);
+    };
+    const onMouseLeave = () => {
+      updateEdgeDir(0);
+      map3d.setHoveredLevel(null);
+      if (canvasRef.current) canvasRef.current.style.cursor = 'default';
     };
 
     window.addEventListener('pointerdown', onPointerDown);
@@ -613,14 +663,20 @@ export const App: React.FC = () => {
     window.addEventListener('pointerup', onPointerUp);
     window.addEventListener('pointercancel', onPointerUp);
     window.addEventListener('wheel', onWheel, { passive: true });
+    document.addEventListener('mouseleave', onMouseLeave);
     return () => {
       window.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
       window.removeEventListener('pointercancel', onPointerUp);
       window.removeEventListener('wheel', onWheel);
+      document.removeEventListener('mouseleave', onMouseLeave);
+      map3d.setEdgeScrollDir(0);
+      map3d.setHoveredLevel(null);
+      setMapEdgeScrollDir(0);
+      if (canvasRef.current) canvasRef.current.style.cursor = 'default';
     };
-  }, [screen]);
+  }, [screen, layout.isTouch, syncHud]);
 
   const spendBudget = useCallback((cost: number): boolean => {
     const save = saveRef.current;
@@ -662,7 +718,6 @@ export const App: React.FC = () => {
 
       const save = saveRef.current;
       const batch = save.batches[hit.bIdx];
-      setSelectedBatchIdx(hit.bIdx);
 
       const mode = selectionModeRef.current;
       const tool = activeToolRef.current;
@@ -748,7 +803,7 @@ export const App: React.FC = () => {
       onPanDelta: (dxScreen) => {
         const cw = canvas.clientWidth || window.innerWidth;
         const ch = canvas.clientHeight || window.innerHeight;
-        cameraRef.current.panScreenDelta(dxScreen, cw, ch, saveRef.current.batches.length);
+        cameraRef.current.panScreenDelta(dxScreen, cw, ch, saveRef.current.batches[0]?.cols ?? 4);
       },
       onPanRelease: (vxScreen) => {
         const ch = canvas.clientHeight || window.innerHeight;
@@ -761,10 +816,113 @@ export const App: React.FC = () => {
           saveRef.current.settings.autoFocus = false;
           syncHud();
         }
-        cameraRef.current.pinchZoom(ratio, midX, cw, ch, saveRef.current.batches.length);
+        const cols = saveRef.current.batches[0]?.cols ?? 4;
+        cameraRef.current.pinchZoom(ratio, midX, cw, ch, cols);
         if (Math.abs(midDx) > 0.2) {
-          cameraRef.current.panScreenDelta(midDx, cw, ch, saveRef.current.batches.length);
+          cameraRef.current.panScreenDelta(midDx, cw, ch, cols);
         }
+      },
+      canStartUnitDrag: (startX, startY) => {
+        if (
+          screenRef.current !== 'playing' ||
+          uiPausedRef.current ||
+          worldRef.current.phase !== 'prep' ||
+          activeToolRef.current === 'sell'
+        ) {
+          return false;
+        }
+        const hit = findSlotAtClient(startX, startY);
+        if (!hit) return false;
+        const grid = saveRef.current.batches[0];
+        return Boolean(grid?.slots[`${hit.r},${hit.c}`]);
+      },
+      onUnitDragStart: (startX, startY) => {
+        const hit = findSlotAtClient(startX, startY);
+        if (!hit) return;
+        const grid = saveRef.current.batches[0];
+        const sourceKey = `${hit.r},${hit.c}`;
+        const unit = grid?.slots[sourceKey];
+        if (!unit) return;
+        highlightedSlotsRef.current.clear();
+        const pos = getSlotWorldPos(0, hit.r, hit.c, grid);
+        dragStateRef.current = {
+          sourceKey,
+          unit,
+          worldX: pos.x,
+          worldY: pos.y,
+          hoverKey: null,
+          dropAction: null,
+        };
+        soundEngine.play('ui_hover');
+        hapticTick(8);
+      },
+      onUnitDragMove: (cx, cy) => {
+        const ds = dragStateRef.current;
+        if (!ds) return;
+        const wp = renderer3dRef.current?.screenToWorld(cx, cy);
+        if (wp) {
+          ds.worldX = wp.x;
+          ds.worldY = wp.y;
+        }
+        const hit = findSlotAtClient(cx, cy);
+        const grid = saveRef.current.batches[0];
+        if (hit && grid) {
+          const targetKey = `${hit.r},${hit.c}`;
+          if (targetKey === ds.sourceKey) {
+            ds.hoverKey = null;
+            ds.dropAction = null;
+          } else {
+            ds.hoverKey = `0:${targetKey}`;
+            const targetUnit = grid.slots[targetKey];
+            if (!targetUnit) ds.dropAction = 'move';
+            else if (canMerge(ds.unit, targetUnit)) ds.dropAction = 'merge';
+            else ds.dropAction = 'swap';
+          }
+        } else {
+          ds.hoverKey = null;
+          ds.dropAction = null;
+        }
+        if (!layout.isTouch) {
+          const w = window.innerWidth;
+          if (cx < 48) edgePanRef.current = -1;
+          else if (cx > w - 48) edgePanRef.current = 1;
+          else edgePanRef.current = 0;
+        }
+      },
+      onUnitDragEnd: (cx, cy, cancelled) => {
+        const ds = dragStateRef.current;
+        dragStateRef.current = null;
+        edgePanRef.current = 0;
+        if (!ds || cancelled) return;
+
+        const hit = findSlotAtClient(cx, cy);
+        const grid = saveRef.current.batches[0];
+        if (!hit || !grid) return;
+
+        const targetKey = `${hit.r},${hit.c}`;
+        if (targetKey === ds.sourceKey) return;
+        const sourceUnit = grid.slots[ds.sourceKey];
+        if (!sourceUnit) return;
+
+        const targetUnit = grid.slots[targetKey];
+        if (!targetUnit) {
+          grid.slots[targetKey] = sourceUnit;
+          delete grid.slots[ds.sourceKey];
+          soundEngine.play('place');
+          hapticTick(10);
+        } else if (canMerge(sourceUnit, targetUnit)) {
+          grid.slots[targetKey] = mergePair(targetUnit, sourceUnit);
+          delete grid.slots[ds.sourceKey];
+          soundEngine.play('merge');
+          hapticTick([12, 18, 12]);
+        } else {
+          grid.slots[targetKey] = sourceUnit;
+          grid.slots[ds.sourceKey] = targetUnit;
+          soundEngine.play('place');
+          hapticTick(10);
+        }
+        saveSystem.save();
+        syncHud();
       },
       onHoverMove: (cx, cy) => {
         if (worldRef.current.phase !== 'prep') {
@@ -793,7 +951,7 @@ export const App: React.FC = () => {
         highlightedSlotsRef.current.clear();
       },
     });
-  }, [ready, actOnSlot, findSlotAtClient, syncHud]);
+  }, [ready, actOnSlot, findSlotAtClient, syncHud, layout.isTouch]);
 
   // Keyboard panning & HUD shortcuts
   useEffect(() => {
@@ -875,8 +1033,27 @@ export const App: React.FC = () => {
     hadBossRef.current = false;
     flushPendingLoot(true);
     worldRef.current.abortToPrep();
-    cameraRef.current.focusPrepCourtyard(saveRef.current.batches.length);
+    cameraRef.current.focusPrepCourtyard(saveRef.current.batches[0]?.cols ?? 4);
     saveSystem.save();
+    syncHud();
+  }, [syncHud, flushPendingLoot]);
+
+  const handleReturnToMap = useCallback(() => {
+    hadBossRef.current = false;
+    flushPendingLoot(true);
+    worldRef.current.abortToPrep();
+    setPauseSettingsOpen(false);
+    setUpgradesOpen(false);
+    setConfirmAction(null);
+    saveSystem.save();
+    const save = saveRef.current;
+    campaignMapRef.current.focusLevel(save.level);
+    setScreen('map');
+    const cw = canvasRef.current?.clientWidth || window.innerWidth;
+    const ch = canvasRef.current?.clientHeight || window.innerHeight;
+    setMapNodes(
+      campaignMapRef.current.getProjectedNodes(cw, ch, save.highestLevelCleared, save.level)
+    );
     syncHud();
   }, [syncHud, flushPendingLoot]);
 
@@ -926,23 +1103,12 @@ export const App: React.FC = () => {
   const handleOpenPause = useCallback(() => setPauseSettingsOpen(true), []);
   const handleOpenUpgrades = useCallback(() => setUpgradesOpen(true), []);
 
-  const handleFocusBatch = useCallback(
-    (idx: number) => {
-      setSelectedBatchIdx(idx);
-      const cw = canvasRef.current?.clientWidth || window.innerWidth;
-      const ch = canvasRef.current?.clientHeight || window.innerHeight;
-      cameraRef.current.focusBatch(idx, saveRef.current.batches.length, cw, ch);
-      syncHud();
-    },
-    [syncHud]
-  );
-
   const handleRadarSeek = useCallback(
     (normX: number) => {
       saveRef.current.settings.autoFocus = false;
       const cw = canvasRef.current?.clientWidth || window.innerWidth;
       const ch = canvasRef.current?.clientHeight || window.innerHeight;
-      cameraRef.current.setViewportCenterFromRadar(normX, cw, ch, saveRef.current.batches.length);
+      cameraRef.current.setViewportCenterFromRadar(normX, cw, ch, saveRef.current.batches[0]?.cols ?? 4);
       syncHud();
     },
     [syncHud]
@@ -957,7 +1123,7 @@ export const App: React.FC = () => {
   const save = saveRef.current;
   const totalPlacedUnits = save.batches.reduce((s, b) => s + Object.keys(b.slots).length, 0);
   const mergeableCount = save.batches.reduce((s, b) => s + countMergeablePairs(b), 0);
-  const affordableUpgradesCount = countAffordableUpgrades(save, selectedBatchIdx);
+  const affordableUpgradesCount = countAffordableUpgrades(save);
 
   return (
     <div className="game-shell" data-layout={layout.layoutMode}>
@@ -971,7 +1137,7 @@ export const App: React.FC = () => {
           const cw = canvasRef.current?.clientWidth || window.innerWidth;
           const ch = canvasRef.current?.clientHeight || window.innerHeight;
           const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
-          cameraRef.current.panWorldDelta(delta * 1.4, cw, ch, saveRef.current.batches.length);
+          cameraRef.current.panWorldDelta(delta * 1.4, cw, ch, saveRef.current.batches[0]?.cols ?? 4);
         }}
         onMouseMove={(e) => {
           if (layout.isTouch || screen !== 'playing' || uiPausedRef.current) {
@@ -1010,14 +1176,8 @@ export const App: React.FC = () => {
           coins={save.coins}
           spirits={save.spirits}
           highestLevelCleared={save.highestLevelCleared}
-          onSelectStage={(lvl) => {
-            save.level = lvl;
-            worldRef.current.abortToPrep();
-            setScreen('playing');
-            cameraRef.current.focusPrepCourtyard(save.batches.length);
-            saveSystem.save();
-            syncHud();
-          }}
+          isTouch={layout.isTouch}
+          edgeScrollDir={mapEdgeScrollDir}
           onBackToMenu={() => {
             worldRef.current.startMenuSkirmish();
             setScreen('menu');
@@ -1064,9 +1224,6 @@ export const App: React.FC = () => {
               spirits={save.spirits}
               coins={save.coins}
               totalPlacedUnits={totalPlacedUnits}
-              batchCount={save.batches.length}
-              selectedBatchIdx={selectedBatchIdx}
-              onFocusBatch={handleFocusBatch}
               onSelectTool={setActiveTool}
               onSelectMode={setSelectionMode}
               onMerge={handleMerge}
@@ -1095,7 +1252,7 @@ export const App: React.FC = () => {
             worldRef.current.abortToPrep();
             setStageSelectOpen(false);
             setScreen('playing');
-            cameraRef.current.focusPrepCourtyard(save.batches.length);
+            cameraRef.current.focusPrepCourtyard(save.batches[0]?.cols ?? 4);
             saveSystem.save();
             syncHud();
           }}
@@ -1140,6 +1297,7 @@ export const App: React.FC = () => {
             setDevOpen(true);
           }}
           onAbandonWave={() => setConfirmAction('abandon')}
+          onReturnToMap={handleReturnToMap}
           onQuitToMenu={() => {
             if (hud.phase === 'battle') {
               setConfirmAction('quit');
@@ -1175,7 +1333,6 @@ export const App: React.FC = () => {
       {upgradesOpen && (
         <UpgradesModal
           save={save}
-          selectedBatchIdx={selectedBatchIdx}
           onClose={() => setUpgradesOpen(false)}
           onBuyWallArcher={() => {
             const cost = getWallArcherCost(save.castleUpgrades.wallArchers);
@@ -1198,39 +1355,23 @@ export const App: React.FC = () => {
             }
           }}
           onExpandRows={() => {
-            const b = save.batches[selectedBatchIdx] ?? save.batches[0];
-            const cost = getExpandRowsCost(b.rows);
-            if (b.rows < MAX_BATCH_ROWS && save.coins >= cost) {
+            const g = save.batches[0];
+            const cost = getExpandRowsCost(g.rows);
+            if (g.rows < MAX_GRID_ROWS && save.coins >= cost) {
               save.coins -= cost;
-              b.rows = Math.min(MAX_BATCH_ROWS, b.rows + 2);
+              g.rows = Math.min(MAX_GRID_ROWS, g.rows + 1);
               soundEngine.play('place');
               saveSystem.save();
               syncHud();
             }
           }}
           onExpandCols={() => {
-            const b = save.batches[selectedBatchIdx] ?? save.batches[0];
-            const cost = getExpandColsCost(b.cols);
-            if (b.cols < MAX_BATCH_COLS && save.coins >= cost) {
-              save.coins -= cost;
-              b.cols = Math.min(MAX_BATCH_COLS, b.cols + 1);
-              soundEngine.play('place');
-              saveSystem.save();
-              syncHud();
-            }
-          }}
-          onUnlockBatch={() => {
-            if (!canUnlockNextBatch(save.batches)) return;
-            const cost = getBatchUnlockCost(save.batches.length);
+            const g = save.batches[0];
+            const cost = getExpandColsCost(g.cols);
             if (save.coins >= cost) {
               save.coins -= cost;
-              save.batches.push({ rows: 5, cols: 4, slots: {} });
-              const newIdx = save.batches.length - 1;
-              setSelectedBatchIdx(newIdx);
-              const cw = canvasRef.current?.clientWidth || window.innerWidth;
-              const ch = canvasRef.current?.clientHeight || window.innerHeight;
-              cameraRef.current.focusBatch(newIdx, save.batches.length, cw, ch);
-              soundEngine.play('merge');
+              expandGridColumns(g, 1);
+              soundEngine.play('place');
               saveSystem.save();
               syncHud();
             }
@@ -1257,6 +1398,7 @@ export const App: React.FC = () => {
         <ResultOverlay
           hud={hud}
           onReturnToPrep={handleReturnToPrep}
+          onReturnToMap={handleReturnToMap}
           onReplayStage={handleReplayStage}
           onQuitToMenu={handleQuitToMenu}
         />
@@ -1271,7 +1413,7 @@ export const App: React.FC = () => {
           save.level = lvl;
           worldRef.current.abortToPrep();
           setScreen('playing');
-          cameraRef.current.focusPrepCourtyard(save.batches.length);
+          cameraRef.current.focusPrepCourtyard(save.batches[0]?.cols ?? 4);
           saveSystem.save();
           syncHud();
         }}
@@ -1281,13 +1423,10 @@ export const App: React.FC = () => {
           saveSystem.save();
           syncHud();
         }}
-        onAddBatch={() => {
-          save.batches.push({ rows: 5, cols: 4, slots: {} });
-          const newIdx = save.batches.length - 1;
-          setSelectedBatchIdx(newIdx);
-          const cw = canvasRef.current?.clientWidth || window.innerWidth;
-          const ch = canvasRef.current?.clientHeight || window.innerHeight;
-          cameraRef.current.focusBatch(newIdx, save.batches.length, cw, ch);
+        onAddColumn={() => {
+          const g = save.batches[0];
+          expandGridColumns(g, 1);
+          cameraRef.current.focusPrepCourtyard(g.cols);
           saveSystem.save();
           syncHud();
         }}
@@ -1306,7 +1445,7 @@ export const App: React.FC = () => {
         onResetSave={() => {
           saveRef.current = resetSaveProgress();
           worldRef.current.abortToPrep();
-          cameraRef.current.focusPrepCourtyard(saveRef.current.batches.length);
+          cameraRef.current.focusPrepCourtyard(saveRef.current.batches[0]?.cols ?? 4);
           syncHud();
         }}
       />

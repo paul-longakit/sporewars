@@ -11,6 +11,7 @@ export interface ProjectedMapNode {
   unlocked: boolean;
   cleared: boolean;
   isCurrent: boolean;
+  hovered: boolean;
 }
 
 interface StageNodeCoord {
@@ -20,15 +21,15 @@ interface StageNodeCoord {
 }
 
 const STAGE_COORDS: StageNodeCoord[] = [
-  { level: 1, x: -4.2, z: 18 },
-  { level: 2, x: 4.4, z: 9 },
-  { level: 3, x: -3.8, z: 0 },
-  { level: 4, x: 4.2, z: -9 },
-  { level: 5, x: 0.0, z: -18 },
+  { level: 1, x: -3.0, z: 10.5 },
+  { level: 2, x: 3.0, z: 5.25 },
+  { level: 3, x: -2.7, z: 0.0 },
+  { level: 4, x: 2.9, z: -5.25 },
+  { level: 5, x: 0.0, z: -10.5 },
 ];
 
-const MIN_SCROLL_Z = -18;
-const MAX_SCROLL_Z = 18;
+const MIN_SCROLL_Z = -8.5;
+const MAX_SCROLL_Z = 8.5;
 const TILE = 3.2;
 
 function makeTransform(
@@ -56,12 +57,18 @@ export class CampaignMap3D {
   private readonly worldGroup = new THREE.Group();
   private readonly ringMeshes: THREE.Mesh[] = [];
   private readonly flagGroups: THREE.Object3D[] = [];
+  private readonly towerGroups: THREE.Group[] = [];
+  private readonly towerHitMeshes: THREE.Mesh[] = [];
+  private readonly raycaster = new THREE.Raycaster();
+  private readonly tmpNdc = new THREE.Vector2();
   private readonly tmpProj = new THREE.Vector3();
 
   private built = false;
-  private scrollZ = 14;
-  private targetScrollZ = 14;
+  private scrollZ = 8.5;
+  private targetScrollZ = 8.5;
   private animTime = 0;
+  private hoveredLevel: number | null = null;
+  private edgeScrollDir: -1 | 0 | 1 = 0;
 
   constructor() {
     this.scene = new THREE.Scene();
@@ -90,8 +97,29 @@ export class CampaignMap3D {
     // Swiping finger UP (negative deltaY) moves up the map toward Stage 5 (more negative Z)
     this.targetScrollZ = Math.max(
       MIN_SCROLL_Z,
-      Math.min(MAX_SCROLL_Z, this.targetScrollZ - deltaY * 0.045)
+      Math.min(MAX_SCROLL_Z, this.targetScrollZ - deltaY * 0.04)
     );
+  }
+
+  setHoveredLevel(level: number | null): void {
+    this.hoveredLevel = level;
+  }
+
+  setEdgeScrollDir(dir: -1 | 0 | 1): void {
+    this.edgeScrollDir = dir;
+  }
+
+  pickStageAt(clientX: number, clientY: number, rect: DOMRect): number | null {
+    if (rect.width <= 0 || rect.height <= 0 || this.towerHitMeshes.length === 0) return null;
+    this.tmpNdc.set(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1
+    );
+    this.raycaster.setFromCamera(this.tmpNdc, this.camera);
+    const hits = this.raycaster.intersectObjects(this.towerHitMeshes, false);
+    if (hits.length === 0) return null;
+    const lvl = hits[0].object.userData?.stageLevel;
+    return typeof lvl === 'number' ? lvl : null;
   }
 
   ensureBuilt(models: Map<string, THREE.Object3D>): void {
@@ -138,8 +166,8 @@ export class CampaignMap3D {
 
     // 1. Ground tiles
     const groundM: THREE.Matrix4[] = [];
-    for (let ix = -10; ix <= 10; ix++) {
-      for (let iz = -11; iz <= 11; iz++) {
+    for (let ix = -7; ix <= 7; ix++) {
+      for (let iz = -8; iz <= 8; iz++) {
         groundM.push(makeTransform(ix * TILE, 0, iz * TILE, 0, TILE, 1, TILE));
       }
     }
@@ -147,12 +175,12 @@ export class CampaignMap3D {
 
     // 2. Sculpted flanking hills
     const hillM: THREE.Matrix4[] = [];
-    for (let iz = -10; iz <= 10; iz += 2) {
+    for (let iz = -7; iz <= 7; iz += 2) {
       const z = iz * TILE;
-      hillM.push(makeTransform(-13.5, 0.01, z, (iz & 3) * (Math.PI / 2), TILE * 1.15, TILE * 1.1, TILE * 1.15));
-      hillM.push(makeTransform(13.5, 0.01, z + 1.4, ((iz + 1) & 3) * (Math.PI / 2), TILE * 1.15, TILE * 1.1, TILE * 1.15));
-      hillM.push(makeTransform(-19.5, 0.01, z, 0, TILE * 1.4, TILE * 1.35, TILE * 1.4));
-      hillM.push(makeTransform(19.5, 0.01, z, Math.PI / 2, TILE * 1.4, TILE * 1.35, TILE * 1.4));
+      hillM.push(makeTransform(-10.5, 0.01, z, (iz & 3) * (Math.PI / 2), TILE * 1.15, TILE * 1.1, TILE * 1.15));
+      hillM.push(makeTransform(10.5, 0.01, z + 1.4, ((iz + 1) & 3) * (Math.PI / 2), TILE * 1.15, TILE * 1.1, TILE * 1.15));
+      hillM.push(makeTransform(-15.5, 0.01, z, 0, TILE * 1.4, TILE * 1.35, TILE * 1.4));
+      hillM.push(makeTransform(15.5, 0.01, z, Math.PI / 2, TILE * 1.4, TILE * 1.35, TILE * 1.4));
     }
     addInstanced(models.get('ground-hills'), hillM);
 
@@ -160,7 +188,7 @@ export class CampaignMap3D {
     const curve = new THREE.CatmullRomCurve3(
       STAGE_COORDS.map((n) => new THREE.Vector3(n.x, 0.06, n.z))
     );
-    const roadSamples = curve.getPoints(72);
+    const roadSamples = curve.getPoints(54);
     const roadMat = new THREE.MeshLambertMaterial({ color: 0xc8a36c });
     const stoneMat = new THREE.MeshLambertMaterial({ color: 0xe2c799 });
     const roadGeo = new THREE.CylinderGeometry(1.45, 1.55, 0.08, 12);
@@ -186,9 +214,9 @@ export class CampaignMap3D {
     const treeSmallM: THREE.Matrix4[] = [];
     const rockM: THREE.Matrix4[] = [];
 
-    for (let z = -28; z <= 28; z += 3.6) {
+    for (let z = -18; z <= 18; z += 3.6) {
       for (const side of [-1, 1]) {
-        const baseX = side * (9.5 + ((Math.abs(Math.round(z)) * 3) % 5) * 1.4);
+        const baseX = side * (7.2 + ((Math.abs(Math.round(z)) * 3) % 4) * 1.3);
         const jz = z + (((Math.abs(Math.round(z)) + (side > 0 ? 2 : 0)) % 3) - 1) * 0.9;
         const sc = TILE * (0.95 + (Math.abs(Math.round(z)) % 3) * 0.18);
         const yaw = (Math.abs(Math.round(z)) % 6) * 1.05;
@@ -216,6 +244,13 @@ export class CampaignMap3D {
     const ringGeo = new THREE.RingGeometry(2.15, 2.65, 28);
     ringGeo.rotateX(-Math.PI / 2);
 
+    const hitGeo = new THREE.CylinderGeometry(2.35, 2.55, 5.4, 12);
+    const hitMat = new THREE.MeshBasicMaterial({
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+
     for (const coord of STAGE_COORDS) {
       const pad = new THREE.Mesh(padGeo, padMat);
       pad.position.set(coord.x, 0.18, coord.z);
@@ -232,37 +267,55 @@ export class CampaignMap3D {
       this.worldGroup.add(ring);
       this.ringMeshes.push(ring);
 
+      const towerGroup = new THREE.Group();
+      towerGroup.position.set(coord.x, 0, coord.z);
+      this.worldGroup.add(towerGroup);
+      this.towerGroups.push(towerGroup);
+
       // Boss Stage 5 gets a dramatic rook keep; Stages 1–4 get a miniature rook outpost
       const towerScale = coord.level === 5 ? TILE * 0.95 : TILE * 0.58;
       if (tBase) {
         const baseClone = tBase.clone(true);
-        baseClone.position.set(coord.x, 0.32, coord.z);
+        baseClone.position.set(0, 0.32, 0);
         baseClone.scale.setScalar(towerScale);
-        this.worldGroup.add(baseClone);
+        towerGroup.add(baseClone);
       }
       if (tTop) {
         const topClone = tTop.clone(true);
-        topClone.position.set(coord.x, 0.32 + towerScale, coord.z);
+        topClone.position.set(0, 0.32 + towerScale, 0);
         topClone.scale.setScalar(towerScale);
-        this.worldGroup.add(topClone);
+        towerGroup.add(topClone);
       }
       if (pennant) {
         const flagClone = pennant.clone(true);
-        flagClone.position.set(coord.x, 0.32 + towerScale * 1.32, coord.z);
+        flagClone.position.set(0, 0.32 + towerScale * 1.32, 0);
         flagClone.scale.setScalar(towerScale * 0.65);
-        this.worldGroup.add(flagClone);
+        towerGroup.add(flagClone);
         this.flagGroups.push(flagClone);
       }
+
+      const hitMesh = new THREE.Mesh(hitGeo, hitMat);
+      hitMesh.position.set(coord.x, 2.4, coord.z);
+      hitMesh.userData.stageLevel = coord.level;
+      this.worldGroup.add(hitMesh);
+      this.towerHitMeshes.push(hitMesh);
     }
   }
 
   update(dt: number, highestLevelCleared: number, currentLevel: number): void {
-    this.animTime += Math.min(dt, 0.05);
-    this.scrollZ += (this.targetScrollZ - this.scrollZ) * Math.min(1, dt * 10);
+    const clampedDt = Math.min(dt, 0.05);
+    this.animTime += clampedDt;
+    if (this.edgeScrollDir !== 0) {
+      this.targetScrollZ = Math.max(
+        MIN_SCROLL_Z,
+        Math.min(MAX_SCROLL_Z, this.targetScrollZ + this.edgeScrollDir * 14 * clampedDt)
+      );
+    }
+    this.scrollZ += (this.targetScrollZ - this.scrollZ) * Math.min(1, clampedDt * 10);
 
-    // 2.5D angled camera sliding vertically up/down the trail
-    this.camera.position.set(0, 22, this.scrollZ + 20);
-    this.camera.lookAt(0, 0.8, this.scrollZ - 2.5);
+    // 2.5D angled camera sliding vertically up/down the compact trail
+    this.camera.position.set(0, 17.5, this.scrollZ + 15.5);
+    this.camera.lookAt(0, 0.7, this.scrollZ - 1.5);
     this.camera.updateMatrixWorld();
 
     for (let i = 0; i < STAGE_COORDS.length; i++) {
@@ -270,6 +323,14 @@ export class CampaignMap3D {
       const unlocked = lvl <= highestLevelCleared + 1;
       const cleared = lvl <= highestLevelCleared;
       const isCurrent = lvl === currentLevel;
+      const isHovered = this.hoveredLevel === lvl && unlocked;
+
+      const tGroup = this.towerGroups[i];
+      if (tGroup) {
+        const targetScale = isHovered ? 1.1 : 1.0;
+        const nextScale = tGroup.scale.x + (targetScale - tGroup.scale.x) * Math.min(1, clampedDt * 14);
+        tGroup.scale.setScalar(nextScale);
+      }
 
       const ring = this.ringMeshes[i];
       if (ring) {
@@ -278,6 +339,10 @@ export class CampaignMap3D {
           mat.color.setHex(0x475569);
           mat.opacity = 0.4;
           ring.scale.setScalar(0.95);
+        } else if (isHovered) {
+          mat.color.setHex(0xfef08a);
+          ring.scale.setScalar(1.16);
+          mat.opacity = 1.0;
         } else if (isCurrent) {
           mat.color.setHex(0xfde047);
           const pulse = 1 + Math.sin(this.animTime * 4.5) * 0.1;
@@ -332,6 +397,7 @@ export class CampaignMap3D {
         unlocked: coord.level <= highestLevelCleared + 1,
         cleared: coord.level <= highestLevelCleared,
         isCurrent: coord.level === currentLevel,
+        hovered: this.hoveredLevel === coord.level,
       });
     }
     return results;

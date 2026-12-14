@@ -6,6 +6,8 @@ import {
   ENEMY_STATS,
   ENTITY_ANIM_PROFILES,
   FORTRESS_MAX_HP,
+  MAX_ACTIVE_BUGS,
+  MAX_ACTIVE_MUSHROOMS,
   PLAY_BOTTOM_Y,
   PLAY_TOP_Y,
   TOWER_MAGE_KB_FORCE,
@@ -223,27 +225,25 @@ export interface LootSpawnEvent {
   amount: number;
 }
 
-interface PendingBatch {
-  batchIdx: number;
-  units: Array<{ slotKey: string; unit: PlacedUnit; x: number; y: number }>;
+interface PendingColumn {
+  col: number;
+  units: Array<{ slotKey: string; unit: PlacedUnit; y: number }>;
 }
 
-interface PendingSubWave {
-  triggerTime: number;
-  groups: Array<{ kind: EnemyKind; count: number }>;
-  spawned: boolean;
+interface QueuedEnemy {
+  kind: EnemyKind;
+  waveIndex: number;
 }
 
 export function getSlotWorldPos(
-  batchIdx: number,
+  _batchIdx: number,
   row: number,
   col: number,
   batch: BatchGrid
 ): { x: number; y: number } {
   const cellW = 40;
   const cellH = 40;
-  const batchGap = 36;
-  const rightEdge = -40 - batchIdx * (10 * cellW + batchGap);
+  const rightEdge = -40;
   const gridWidth = batch.cols * cellW;
   const leftEdge = rightEdge - gridWidth;
   const gridHeight = batch.rows * cellH;
@@ -280,14 +280,24 @@ export class BattleWorld {
 
   private nextId = 1;
   private readonly grid = new SpatialGrid<CombatEntity>(80);
-  private pendingBatches: PendingBatch[] = [];
-  private pendingSubWaves: PendingSubWave[] = [];
+  private pendingColumns: PendingColumn[] = [];
+  private waitingForMushroomCap = false;
+  private pendingEnemyQueue: QueuedEnemy[] = [];
+  private enemySpawnTimer = 0;
+  private enemySpawnInterval = 1.25;
+  private enemySquadSize = 3;
+  private totalSubWavesCount = 0;
+  private highestWaveSpawned = 0;
+  private hasBossInActiveLevel = false;
+  private enemySpawnCounter = 0;
   private spawnedLootQueue: LootSpawnEvent[] = [];
   private launchedLootQueue: LootLaunchEvent[] = [];
   private activeSave: SporewarsSave | null = null;
   private activeLevelDef: LevelDef | null = null;
   private isMenuSkirmish = false;
   private skirmishSpawnTimer = 0;
+  private menuOffscreenX = 1950;
+  private menuWaveCounter = 0;
   private onSfx?: (sfx: SfxEvent) => void;
 
   constructor(onSfx?: (sfx: SfxEvent) => void) {
@@ -304,8 +314,14 @@ export class BattleWorld {
     this.dyingUnits = [];
     this.stuckArrows = [];
     this.lootDrops = [];
-    this.pendingBatches = [];
-    this.pendingSubWaves = [];
+    this.pendingColumns = [];
+    this.waitingForMushroomCap = false;
+    this.pendingEnemyQueue = [];
+    this.enemySpawnTimer = 0;
+    this.totalSubWavesCount = 0;
+    this.highestWaveSpawned = 0;
+    this.hasBossInActiveLevel = false;
+    this.enemySpawnCounter = 0;
     this.spawnedLootQueue = [];
     this.launchedLootQueue = [];
     this.elapsed = 0;
@@ -317,6 +333,7 @@ export class BattleWorld {
     this.survivorsReturned = 0;
     this.isMenuSkirmish = false;
     this.skirmishSpawnTimer = 0;
+    this.menuWaveCounter = 0;
   }
 
   startLevel(save: SporewarsSave, levelDef: LevelDef): void {
@@ -380,32 +397,68 @@ export class BattleWorld {
       });
     }
 
-    // Queue right-to-left batches
-    for (let bIdx = 0; bIdx < save.batches.length; bIdx++) {
-      const batch = save.batches[bIdx];
-      const entries = Object.entries(batch.slots);
-      if (entries.length === 0) continue;
-      const units = entries.map(([slotKey, unit]) => {
+    // Queue right-to-left columns from the unified courtyard grid
+    const courtyard = save.batches[0];
+    if (courtyard) {
+      const colsMap = new Map<number, Array<{ slotKey: string; unit: PlacedUnit; r: number; y: number }>>();
+      for (const [slotKey, unit] of Object.entries(courtyard.slots)) {
         const [r, c] = slotKey.split(',').map(Number);
-        const pos = getSlotWorldPos(bIdx, r, c, batch);
-        return { slotKey, unit, x: pos.x, y: pos.y };
-      });
-      this.pendingBatches.push({ batchIdx: bIdx, units });
+        if (!Number.isFinite(r) || !Number.isFinite(c)) continue;
+        const pos = getSlotWorldPos(0, r, c, courtyard);
+        const list = colsMap.get(c) ?? [];
+        list.push({ slotKey, unit, r, y: pos.y });
+        colsMap.set(c, list);
+      }
+      const sortedCols = Array.from(colsMap.keys()).sort((a, b) => b - a);
+      for (const col of sortedCols) {
+        const list = colsMap.get(col)!;
+        list.sort((a, b) => a.r - b.r);
+        this.pendingColumns.push({
+          col,
+          units: list.map(({ slotKey, unit, y }) => ({ slotKey, unit, y })),
+        });
+      }
     }
 
-    // Deploy rightmost batch immediately
-    if (this.pendingBatches.length > 0) {
-      const first = this.pendingBatches.shift()!;
-      this.spawnBatch(first);
+    // Deploy frontmost column immediately (respecting 100-mushroom cap)
+    if (this.pendingColumns.length > 0) {
+      this.deployFromPendingColumns();
     }
-    this.nextBatchTimer = this.pendingBatches.length > 0 ? this.deployInterval : 0;
+    this.nextBatchTimer = this.pendingColumns.length > 0 ? this.deployInterval : 0;
 
-    // Queue enemy sub-waves
-    this.pendingSubWaves = levelDef.subWaves.map((w) => ({
-      triggerTime: w.delaySeconds,
-      groups: w.groups,
-      spawned: false,
-    }));
+    // Flatten level sub-waves into a continuous enemy stream queue
+    this.totalSubWavesCount = levelDef.subWaves.length;
+    this.highestWaveSpawned = 0;
+    this.hasBossInActiveLevel = levelDef.subWaves.some((w) =>
+      w.groups.some((g) => g.kind === 'spiky_boss')
+    );
+    for (let wIdx = 0; wIdx < levelDef.subWaves.length; wIdx++) {
+      const wave = levelDef.subWaves[wIdx];
+      const rem = wave.groups.map((g) => ({ kind: g.kind, count: g.count }));
+      // Bosses lead their wave if present
+      for (const g of rem) {
+        if (g.kind === 'spiky_boss') {
+          while (g.count > 0) {
+            this.pendingEnemyQueue.push({ kind: g.kind, waveIndex: wIdx });
+            g.count--;
+          }
+        }
+      }
+      let added = true;
+      while (added) {
+        added = false;
+        for (const g of rem) {
+          if (g.count > 0) {
+            this.pendingEnemyQueue.push({ kind: g.kind, waveIndex: wIdx });
+            g.count--;
+            added = true;
+          }
+        }
+      }
+    }
+    this.enemySpawnTimer = 0.35;
+    this.enemySpawnInterval = Math.max(0.85, 1.35 - (levelDef.level - 1) * 0.1);
+    this.enemySquadSize = Math.min(6, 3 + Math.floor((levelDef.level - 1) / 2));
 
     this.onSfx?.('wave');
   }
@@ -510,15 +563,16 @@ export class BattleWorld {
   /**
    * Lightweight, endlessly looping AI-vs-AI battle for the Constant Warfare Main Menu.
    */
-  startMenuSkirmish(): void {
+  startMenuSkirmish(offscreenRightX = 1950): void {
     this.resetContainers();
     this.activeSave = null;
     this.activeLevelDef = null;
     this.isMenuSkirmish = true;
+    this.menuOffscreenX = Math.max(1750, offscreenRightX);
     this.phase = 'battle';
     this.totalBugsInLevel = 999;
 
-    const waStats = getWallArcherStats(3);
+    const waStats = getWallArcherStats(5);
     for (let i = 0; i < waStats.count; i++) {
       this.defenders.push({
         kind: 'wall_archer',
@@ -564,12 +618,15 @@ export class BattleWorld {
     }
 
     this.spawnSkirmishWave(true);
-    this.skirmishSpawnTimer = 2.6;
+    this.skirmishSpawnTimer = 1.25;
   }
 
-  stepMenuSkirmish(dt: number): void {
+  stepMenuSkirmish(dt: number, offscreenRightX?: number): void {
+    if (offscreenRightX !== undefined) {
+      this.menuOffscreenX = Math.max(1750, offscreenRightX);
+    }
     if (!this.isMenuSkirmish) {
-      this.startMenuSkirmish();
+      this.startMenuSkirmish(this.menuOffscreenX);
     }
     this.step(dt);
     this.fortressHp = FORTRESS_MAX_HP;
@@ -581,9 +638,9 @@ export class BattleWorld {
 
     this.skirmishSpawnTimer -= Math.min(dt, 0.05);
     if (this.skirmishSpawnTimer <= 0) {
-      this.skirmishSpawnTimer = 2.8;
+      this.skirmishSpawnTimer = 1.25;
       // Prune dead units to keep memory flat over long menu sessions
-      if (this.units.length > 40) {
+      if (this.units.length > 90) {
         this.units = this.units.filter((u) => u.alive);
       }
       this.spawnSkirmishWave(false);
@@ -591,22 +648,29 @@ export class BattleWorld {
   }
 
   private spawnSkirmishWave(initial: boolean): void {
-    let aliveMushrooms = 0;
-    let aliveBugs = 0;
-    for (const u of this.units) {
-      if (!u.alive) continue;
-      if (u.team === 'mushroom') aliveMushrooms++;
-      else aliveBugs++;
-    }
-
-    const mKinds: Array<'swordsman' | 'archer' | 'knight'> = ['knight', 'swordsman', 'swordsman', 'archer', 'archer'];
-    const mToSpawn = initial ? 8 : Math.max(0, Math.min(4, 10 - aliveMushrooms));
+    const counts = this.countAliveByTeam();
+    const mKinds: Array<'swordsman' | 'archer' | 'knight'> = [
+      'knight',
+      'swordsman',
+      'swordsman',
+      'archer',
+      'archer',
+    ];
+    const mToSpawn = initial ? 18 : Math.max(0, Math.min(7, 26 - counts.mushrooms));
     for (let i = 0; i < mToSpawn; i++) {
       const kind = mKinds[(this.nextId + i) % mKinds.length];
-      const y = PLAY_TOP_Y + 70 + ((PLAY_BOTTOM_Y - PLAY_TOP_Y - 140) * ((i + 0.5) / Math.max(1, mToSpawn)));
-      const x = BATTLEFIELD_MIN_X + (kind === 'archer' ? 10 : kind === 'knight' ? 90 : 50) + (initial ? 110 : 0);
+      const y =
+        PLAY_TOP_Y +
+        55 +
+        ((PLAY_BOTTOM_Y - PLAY_TOP_Y - 110) * ((i + 0.5) / Math.max(1, mToSpawn)));
+      const x =
+        BATTLEFIELD_MIN_X +
+        (kind === 'archer' ? 12 : kind === 'knight' ? 88 : 48) +
+        (initial ? 160 + (i % 4) * 38 : (i % 3) * 24);
+      const major = (this.nextId + i) % 11 === 0 ? 2 : 1;
+      const stars = major === 2 ? 0 : (this.nextId + i) % 4 === 0 ? 2 : 0;
       this.spawnMushroom(
-        { id: `sk_${this.nextId}`, kind, major: 1, stars: 0, deploymentCost: 0 },
+        { id: `sk_${this.nextId}`, kind, major, stars, deploymentCost: 0 },
         x,
         y,
         0,
@@ -614,26 +678,63 @@ export class BattleWorld {
       );
     }
 
-    const bKinds: EnemyKind[] = ['swarmer', 'swarmer', 'tank', 'acid'];
-    const bToSpawn = initial ? 9 : Math.max(0, Math.min(5, 11 - aliveBugs));
+    const bKinds: EnemyKind[] = ['swarmer', 'swarmer', 'swarmer', 'tank', 'acid'];
+    const bToSpawn = initial ? 22 : Math.max(0, Math.min(9, 34 - counts.bugs));
     for (let i = 0; i < bToSpawn; i++) {
       const kind = bKinds[(this.nextId + i) % bKinds.length];
-      const y = PLAY_TOP_Y + 70 + ((PLAY_BOTTOM_Y - PLAY_TOP_Y - 140) * ((i + 0.5) / Math.max(1, bToSpawn)));
-      const x = (initial ? 780 : 960) + (i % 3) * 38;
+      const y =
+        PLAY_TOP_Y +
+        55 +
+        ((PLAY_BOTTOM_Y - PLAY_TOP_Y - 110) * ((i + 0.5) / Math.max(1, bToSpawn)));
+      const x =
+        initial && i < 10
+          ? 980 + (i % 4) * 52
+          : this.menuOffscreenX + 40 + (i % 4) * 34;
       this.spawnEnemy(kind, x, y);
+    }
+
+    if (!initial && ++this.menuWaveCounter % 12 === 0) {
+      const hasBoss = this.units.some((u) => u.alive && u.kind === 'spiky_boss');
+      if (!hasBoss) {
+        this.spawnEnemy('spiky_boss', this.menuOffscreenX + 60, (PLAY_TOP_Y + PLAY_BOTTOM_Y) * 0.5);
+      }
     }
   }
 
-  private spawnBatch(batch: PendingBatch): void {
-    if (batch.units.length === 0) return;
-    let minX = Infinity;
-    for (const item of batch.units) {
-      if (item.x < minX) minX = item.x;
+  private countAliveByTeam(): { mushrooms: number; bugs: number } {
+    let mushrooms = 0;
+    let bugs = 0;
+    for (let i = 0; i < this.units.length; i++) {
+      const u = this.units[i];
+      if (!u.alive) continue;
+      if (u.team === 'mushroom') mushrooms++;
+      else bugs++;
     }
-    const shiftX = BATTLEFIELD_MIN_X - minX;
-    for (const item of batch.units) {
-      this.spawnMushroom(item.unit, item.x + shiftX, item.y, batch.batchIdx, item.slotKey);
+    return { mushrooms, bugs };
+  }
+
+  private deployFromPendingColumns(): boolean {
+    const { mushrooms } = this.countAliveByTeam();
+    if (mushrooms >= MAX_ACTIVE_MUSHROOMS) {
+      this.waitingForMushroomCap = true;
+      return false;
     }
+    this.waitingForMushroomCap = false;
+    const col = this.pendingColumns[0];
+    if (!col) return false;
+
+    const canSpawn = Math.min(col.units.length, MAX_ACTIVE_MUSHROOMS - mushrooms);
+    for (let i = 0; i < canSpawn; i++) {
+      const item = col.units.shift()!;
+      this.spawnMushroom(item.unit, BATTLEFIELD_MIN_X, item.y, 0, item.slotKey);
+    }
+
+    if (col.units.length === 0) {
+      this.pendingColumns.shift();
+      return true;
+    }
+    this.waitingForMushroomCap = true;
+    return false;
   }
 
   private spawnMushroom(
@@ -749,42 +850,47 @@ export class BattleWorld {
     });
   }
 
-  private spawnSubWave(wave: PendingSubWave): void {
-    wave.spawned = true;
-    let idx = 0;
-    for (const group of wave.groups) {
-      for (let i = 0; i < group.count; i++) {
-        const laneY =
-          PLAY_TOP_Y +
-          50 +
-          ((PLAY_BOTTOM_Y - PLAY_TOP_Y - 100) * ((idx * 37) % 100)) / 100;
-        const spawnX = BATTLEFIELD_MAX_X - 80 + Math.floor(idx / 6) * 34;
-        this.spawnEnemy(group.kind, spawnX, laneY);
-        idx++;
-      }
-    }
-  }
-
   step(dt: number): void {
     if (this.phase !== 'battle') return;
     const clampedDt = Math.min(dt, 0.05);
     this.elapsed += clampedDt;
 
-    // 1. Batch deployment timer
-    if (this.pendingBatches.length > 0) {
-      this.nextBatchTimer -= clampedDt;
+    // 1. Column-by-column deployment timer (capped at 100 alive mushrooms)
+    if (this.pendingColumns.length > 0) {
+      this.nextBatchTimer = Math.max(0, this.nextBatchTimer - clampedDt);
       if (this.nextBatchTimer <= 0) {
-        const next = this.pendingBatches.shift()!;
-        this.spawnBatch(next);
-        this.onSfx?.('wave');
-        this.nextBatchTimer = this.pendingBatches.length > 0 ? this.deployInterval : 0;
+        const finishedCol = this.deployFromPendingColumns();
+        if (finishedCol) {
+          this.onSfx?.('wave');
+          this.nextBatchTimer = this.pendingColumns.length > 0 ? this.deployInterval : 0;
+        }
       }
     }
 
-    // 2. Enemy sub-waves
-    for (const w of this.pendingSubWaves) {
-      if (!w.spawned && this.elapsed >= w.triggerTime) {
-        this.spawnSubWave(w);
+    // 2. Continuous enemy stream (capped at 100 alive bugs)
+    if (this.pendingEnemyQueue.length > 0) {
+      this.enemySpawnTimer = Math.max(0, this.enemySpawnTimer - clampedDt);
+      if (this.enemySpawnTimer <= 0) {
+        const { bugs } = this.countAliveByTeam();
+        if (bugs < MAX_ACTIVE_BUGS) {
+          const toSpawn = Math.min(
+            this.enemySquadSize,
+            this.pendingEnemyQueue.length,
+            MAX_ACTIVE_BUGS - bugs
+          );
+          for (let k = 0; k < toSpawn; k++) {
+            const next = this.pendingEnemyQueue.shift()!;
+            this.highestWaveSpawned = Math.max(this.highestWaveSpawned, next.waveIndex + 1);
+            const laneY =
+              PLAY_TOP_Y +
+              42 +
+              ((PLAY_BOTTOM_Y - PLAY_TOP_Y - 84) * ((this.enemySpawnCounter * 37) % 100)) / 100;
+            const spawnX = BATTLEFIELD_MAX_X + 35 + (k % 3) * 28;
+            this.spawnEnemy(next.kind, spawnX, laneY);
+            this.enemySpawnCounter++;
+          }
+          this.enemySpawnTimer = this.enemySpawnInterval;
+        }
       }
     }
 
@@ -1002,7 +1108,7 @@ export class BattleWorld {
       const moveVy = moveY * u.speed + sepY * 95;
       const stepX = (moveVx + u.kbVx) * clampedDt;
       const stepY = (moveVy + u.kbVy) * clampedDt;
-      u.x = Math.max(BATTLEFIELD_MIN_X, Math.min(BATTLEFIELD_MAX_X, u.x + stepX));
+      u.x = Math.max(BATTLEFIELD_MIN_X, Math.min(Math.max(BATTLEFIELD_MAX_X, u.x), u.x + stepX));
       u.y = Math.max(PLAY_TOP_Y + 12, Math.min(PLAY_BOTTOM_Y - 12, u.y + stepY));
 
       const kbDecay = Math.exp(-14 * clampedDt);
@@ -1240,6 +1346,11 @@ export class BattleWorld {
     // 7. Visual entities (dying units, stuck arrows, loot drops, acid pools, bursts, floating effects)
     this.updateVisualEntities(clampedDt);
 
+    // 7b. Prune dead units periodically during long battles
+    if (this.units.length > 260) {
+      this.units = this.units.filter((u) => u.alive);
+    }
+
     // 8. Check win / loss (skipped during Constant Warfare menu skirmish)
     if (this.isMenuSkirmish) return;
     if (this.fortressHp <= 0) {
@@ -1248,8 +1359,7 @@ export class BattleWorld {
       return;
     }
 
-    const allWavesSpawned = this.pendingSubWaves.every((w) => w.spawned);
-    if (allWavesSpawned) {
+    if (this.pendingEnemyQueue.length === 0) {
       let anyBugAlive = false;
       for (let i = 0; i < this.units.length; i++) {
         if (this.units[i].alive && this.units[i].team === 'bug') {
@@ -1542,7 +1652,8 @@ export class BattleWorld {
     for (const u of this.units) {
       if (u.alive && u.team === 'mushroom') survivors++;
     }
-    this.survivorsReturned = survivors + this.pendingBatches.reduce((s, b) => s + b.units.length, 0);
+    this.survivorsReturned =
+      survivors + this.pendingColumns.reduce((s, c) => s + c.units.length, 0);
 
     if (this.activeSave && this.activeLevelDef) {
       const bonus = this.activeLevelDef.clearBonusCoins;
@@ -1569,7 +1680,11 @@ export class BattleWorld {
   }
 
   getPendingBatchCount(): number {
-    return this.pendingBatches.length;
+    return this.pendingColumns.length;
+  }
+
+  isWaitingForMushroomCap(): boolean {
+    return this.waitingForMushroomCap;
   }
 
   getWaveProgress(): {
@@ -1578,23 +1693,12 @@ export class BattleWorld {
     nextWaveIn: number;
     hasBossInLevel: boolean;
   } {
-    const total = this.pendingSubWaves.length;
-    let spawned = 0;
-    let nextWaveIn = 0;
-    let foundNext = false;
-    let hasBossInLevel = false;
-
-    for (const w of this.pendingSubWaves) {
-      if (w.groups.some((g) => g.kind === 'spiky_boss')) hasBossInLevel = true;
-      if (w.spawned) {
-        spawned++;
-      } else if (!foundNext) {
-        foundNext = true;
-        nextWaveIn = Math.max(0, w.triggerTime - this.elapsed);
-      }
-    }
-
-    return { spawned, total, nextWaveIn, hasBossInLevel };
+    return {
+      spawned: this.highestWaveSpawned,
+      total: this.totalSubWavesCount,
+      nextWaveIn: this.pendingEnemyQueue.length > 0 ? this.enemySpawnTimer : 0,
+      hasBossInLevel: this.hasBossInActiveLevel,
+    };
   }
 
   getActiveBoss(): { name: string; hp: number; maxHp: number } | null {

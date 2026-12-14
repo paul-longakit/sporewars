@@ -13,8 +13,8 @@ import {
   getWallArcherY,
 } from './config';
 import { BattleWorld, getSlotWorldPos } from './ecs/world';
-import { formatTier } from './merge';
-import type { GraphicsQuality, SporewarsSave } from './types';
+import { getStarDisplay } from './merge';
+import type { GraphicsQuality, PlacedUnit, SporewarsSave } from './types';
 
 const SCALE = 0.04;
 const TILE = 3.2;
@@ -29,12 +29,22 @@ function toZ3(wy: number): number {
   return (wy - CENTER_WORLD_Y) * SCALE;
 }
 
+export interface DragRenderState {
+  sourceKey: string; // "r,c"
+  unit: PlacedUnit;
+  worldX: number;
+  worldY: number;
+  hoverKey: string | null; // "0:r,c"
+  dropAction: 'move' | 'merge' | 'swap' | null;
+}
+
 export interface Prep3DRenderState {
   save: SporewarsSave;
-  selectedBatchIdx: number;
+  selectedBatchIdx?: number;
   highlightedSlots: Set<string>;
   mergeableSlots: Set<string>;
   mergeVersion?: number;
+  dragState?: DragRenderState | null;
 }
 
 export interface PerfStats {
@@ -144,7 +154,7 @@ export class ThreeRenderer25D {
   private readonly unitPlaneGeo = new THREE.PlaneGeometry(1, 1);
   private readonly auraGeo = new THREE.PlaneGeometry(1.5, 1.5);
   private readonly hpGeo = new THREE.PlaneGeometry(1.1, 0.14);
-  private readonly tierGeo = new THREE.PlaneGeometry(0.9, 0.42);
+  private readonly tierGeo = new THREE.PlaneGeometry(1.48, 0.36);
   private readonly projGeo = new THREE.PlaneGeometry(1, 0.45);
   private readonly arrowGeo = new THREE.PlaneGeometry(1.55, 0.58);
   private readonly lootGeo = new THREE.PlaneGeometry(1, 1);
@@ -660,25 +670,64 @@ export class ThreeRenderer25D {
     this.renderer.shadowMap.needsUpdate = true;
   }
 
-  private getTierTexture(label: string): THREE.CanvasTexture {
-    let tex = this.tierTextures.get(label);
+  private getStarTexture(major: number, stars: number): THREE.CanvasTexture | null {
+    const disp = getStarDisplay(major, stars);
+    if (!disp) return null;
+    const key = `${disp.tier}:${disp.count}`;
+    let tex = this.tierTextures.get(key);
     if (tex) return tex;
+
     const c = document.createElement('canvas');
-    c.width = 64;
-    c.height = 32;
+    c.width = 160;
+    c.height = 40;
     const ctx = c.getContext('2d')!;
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
-    ctx.beginPath();
-    ctx.roundRect(4, 2, 56, 28, 8);
-    ctx.fill();
-    ctx.font = 'bold 18px Inter, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#fde047';
-    ctx.fillText(label, 32, 17);
+    const palettes: Record<1 | 2 | 3 | 4, { hi: string; lo: string; stroke: string }> = {
+      1: { hi: '#fef08a', lo: '#f59e0b', stroke: '#422006' },
+      2: { hi: '#e0f2fe', lo: '#38bdf8', stroke: '#082f49' },
+      3: { hi: '#f3e8ff', lo: '#a855f7', stroke: '#3b0764' },
+      4: { hi: '#fecdd3', lo: '#f43f5e', stroke: '#4c0519' },
+    };
+    const pal = palettes[disp.tier];
+    const spacing = 26;
+    const totalW = (disp.count - 1) * spacing;
+    const startX = 80 - totalW * 0.5;
+    const cy = 20;
+    const outerR = 11.5;
+    const innerR = 5.2;
+
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.8)';
+    ctx.shadowBlur = 4;
+    ctx.shadowOffsetY = 1.5;
+
+    for (let i = 0; i < disp.count; i++) {
+      const cx = startX + i * spacing;
+      ctx.beginPath();
+      for (let p = 0; p < 10; p++) {
+        const ang = -Math.PI / 2 + (p * Math.PI) / 5;
+        const r = p % 2 === 0 ? outerR : innerR;
+        const px = cx + Math.cos(ang) * r;
+        const py = cy + Math.sin(ang) * r;
+        if (p === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+
+      const grad = ctx.createLinearGradient(cx, cy - outerR, cx, cy + outerR);
+      grad.addColorStop(0, pal.hi);
+      grad.addColorStop(1, pal.lo);
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      ctx.shadowColor = 'transparent';
+      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = pal.stroke;
+      ctx.stroke();
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.8)';
+    }
+
     tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
-    this.tierTextures.set(label, tex);
+    this.tierTextures.set(key, tex);
     return tex;
   }
 
@@ -765,8 +814,13 @@ export class ThreeRenderer25D {
       }
     }
 
+    const dragKey = prep.dragState
+      ? `${prep.dragState.sourceKey}:${prep.dragState.hoverKey ?? ''}:${prep.dragState.dropAction ?? ''}`
+      : '';
     const highlightKey =
-      prep.highlightedSlots.size === 0 ? '' : Array.from(prep.highlightedSlots).join('|');
+      (prep.highlightedSlots.size === 0 ? '' : Array.from(prep.highlightedSlots).join('|')) +
+      '|' +
+      dragKey;
     const mergeVersion = prep.mergeVersion ?? 0;
     if (highlightKey === this.lastHighlightKey && mergeVersion === this.lastMergeVersion) {
       return;
@@ -776,7 +830,21 @@ export class ThreeRenderer25D {
 
     for (const [fullKey, mesh] of this.slotMeshes) {
       const mat = mesh.material as THREE.MeshBasicMaterial;
-      if (prep.highlightedSlots.has(fullKey)) {
+      if (prep.dragState && fullKey === prep.dragState.hoverKey) {
+        if (prep.dragState.dropAction === 'merge') {
+          mat.color.setHex(0xfacc15);
+          mat.opacity = 0.72;
+        } else if (prep.dragState.dropAction === 'swap') {
+          mat.color.setHex(0xf97316);
+          mat.opacity = 0.62;
+        } else {
+          mat.color.setHex(0x38bdf8);
+          mat.opacity = 0.62;
+        }
+      } else if (prep.dragState && fullKey === `0:${prep.dragState.sourceKey}`) {
+        mat.color.setHex(0x94a3b8);
+        mat.opacity = 0.3;
+      } else if (prep.highlightedSlots.has(fullKey)) {
         mat.color.setHex(0x38bdf8);
         mat.opacity = 0.55;
       } else if (prep.mergeableSlots.has(fullKey)) {
@@ -859,17 +927,17 @@ export class ThreeRenderer25D {
     this.smoothFps = this.smoothFps * 0.9 + (1 / frameDt) * 0.1;
     this.animClock += Math.min(0.05, frameDt);
 
-    const maxRows = Math.max(5, ...prep.save.batches.map((b) => b.rows));
-    const lastBatchIdx = Math.max(0, prep.save.batches.length - 1);
-    const lastBatchCols = prep.save.batches[lastBatchIdx]?.cols ?? 4;
-    const leftmostSlotWorldX = -40 - lastBatchIdx * 436 - lastBatchCols * 40;
+    const courtyard = prep.save.batches[0];
+    const maxRows = Math.max(5, courtyard?.rows ?? 5);
+    const gridCols = Math.max(4, courtyard?.cols ?? 4);
+    const leftmostSlotWorldX = -40 - gridCols * 40;
     if (
       this.kenneyModels.size > 0 &&
-      (prep.save.batches.length !== this.builtBatchCount ||
+      (gridCols !== this.builtBatchCount ||
         maxRows !== this.builtMaxRows ||
         leftmostSlotWorldX !== this.builtLeftmostX)
     ) {
-      this.rebuildKenneyWorld(prep.save.batches.length, maxRows, leftmostSlotWorldX);
+      this.rebuildKenneyWorld(gridCols, maxRows, leftmostSlotWorldX);
     }
 
     const dpr = Math.min(window.devicePixelRatio || 1, this.maxDpr);
@@ -919,6 +987,9 @@ export class ThreeRenderer25D {
       for (let bIdx = 0; bIdx < prep.save.batches.length; bIdx++) {
         const b = prep.save.batches[bIdx];
         for (const [k, u] of Object.entries(b.slots)) {
+          if (prep.dragState && bIdx === 0 && k === prep.dragState.sourceKey) {
+            continue;
+          }
           const [r, c] = k.split(',').map(Number);
           const pos = getSlotWorldPos(bIdx, r, c, b);
           if (pos.x < visMinX || pos.x > visMaxX) continue;
@@ -947,12 +1018,39 @@ export class ThreeRenderer25D {
             vis.mat.needsUpdate = true;
             vis.lastKey = sk;
           }
-          this.updateTierBadge(vis, u.major > 1 || u.stars > 0 ? formatTier(u) : '');
+          this.updateTierBadge(vis, u.major, u.stars, s + 0.18);
         }
       }
     }
     for (let i = prepIdx; i < this.prepVisuals.length; i++) {
       this.prepVisuals[i].group.visible = false;
+    }
+
+    // 1b. Dragged unit ghost lifted above the courtyard
+    if (isPrep && prep.dragState) {
+      if (!this.prepVisuals[prepIdx]) {
+        this.prepVisuals[prepIdx] = this.createBillboardVisual(false);
+      }
+      const vis = this.prepVisuals[prepIdx++];
+      const du = prep.dragState.unit;
+      vis.group.visible = true;
+      const x3 = toX3(prep.dragState.worldX);
+      const z3 = toZ3(prep.dragState.worldY);
+      vis.group.position.set(x3, 0.7, z3);
+      const s = (du.kind === 'knight' ? 2.3 : 1.95) * 1.12;
+      vis.plane.scale.set(s, s, 1);
+      vis.plane.rotation.z = 0;
+      vis.mat.color.setHex(0xffffff);
+      vis.aura.visible = du.major >= 2;
+      vis.aura.scale.setScalar(s * 0.9);
+      pushShadow(x3, z3, s * 0.45);
+      const sk = resolveUnitSpriteKey(du.kind, du.major);
+      if (vis.lastKey !== sk) {
+        vis.mat.map = this.spriteTextures.get(sk) ?? null;
+        vis.mat.needsUpdate = true;
+        vis.lastKey = sk;
+      }
+      this.updateTierBadge(vis, du.major, du.stars, s + 0.18);
     }
 
     // 2. Castle defenders (Wall Archers on East rampart; Tower Mages on North towers)
@@ -1138,7 +1236,9 @@ export class ThreeRenderer25D {
 
         this.updateTierBadge(
           vis,
-          u.team === 'mushroom' && (u.major > 1 || u.stars > 0) ? formatTier(u) : ''
+          u.team === 'mushroom' ? u.major : 1,
+          u.team === 'mushroom' ? u.stars : 0,
+          showHp ? s + 0.54 : s + 0.2
         );
       }
     }
@@ -1306,24 +1406,29 @@ export class ThreeRenderer25D {
     }
   }
 
-  private updateTierBadge(vis: BillboardVisual, label: string): void {
-    if (!label) {
+  private updateTierBadge(
+    vis: BillboardVisual,
+    major: number,
+    stars: number,
+    yPos = 2.0
+  ): void {
+    const tex = this.getStarTexture(major, stars);
+    if (!tex) {
       if (vis.tierMesh) vis.tierMesh.visible = false;
       return;
     }
     if (!vis.tierMesh) {
       const m = new THREE.Mesh(
         this.tierGeo,
-        new THREE.MeshBasicMaterial({ transparent: true })
+        new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false })
       );
-      m.position.set(0, 2.0, 0.05);
       m.rotation.x = -0.32;
       vis.group.add(m);
       vis.tierMesh = m;
     }
     vis.tierMesh.visible = true;
+    vis.tierMesh.position.set(0, yPos, 0.06);
     const mat = vis.tierMesh.material as THREE.MeshBasicMaterial;
-    const tex = this.getTierTexture(label);
     if (mat.map !== tex) {
       mat.map = tex;
       mat.needsUpdate = true;

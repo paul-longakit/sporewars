@@ -10,8 +10,8 @@ export class CameraController {
   private targetZoom = 1.0;
   private panVelocityX = 0;
 
-  getMinWorldX(batchCount: number): number {
-    return -40 - Math.max(1, batchCount) * 436 - 180;
+  getMinWorldX(gridCols: number): number {
+    return -40 - Math.max(4, gridCols) * 40 - 200;
   }
 
   private getEffectiveScale(viewportHeight: number, zoom = this.zoom): number {
@@ -19,40 +19,40 @@ export class CameraController {
     return Math.max(0.01, baseScale * zoom);
   }
 
-  focusPrepCourtyard(batchCount: number): void {
+  focusPrepCourtyard(gridCols: number): void {
     this.userZoom = 1.0;
     this.targetZoom = 1.0;
     this.panVelocityX = 0;
-    const minX = this.getMinWorldX(batchCount);
+    const minX = this.getMinWorldX(gridCols);
     this.targetX = Math.max(minX, -360);
   }
 
-  focusBatch(batchIdx: number, batchCount: number, viewportWidth: number, viewportHeight: number): void {
+  focusBatch(batchIdx: number, gridCols: number, viewportWidth: number, viewportHeight: number): void {
     this.panVelocityX = 0;
     const scale = this.getEffectiveScale(viewportHeight);
     const worldSpan = viewportWidth / scale;
     const batchCenterX = -40 - batchIdx * 436 - 160;
-    const minX = this.getMinWorldX(batchCount);
+    const minX = this.getMinWorldX(gridCols);
     const maxX = Math.max(minX, BATTLEFIELD_MAX_X - worldSpan);
     this.targetX = Math.max(minX, Math.min(maxX, batchCenterX - worldSpan * 0.5));
   }
 
-  panWorldDelta(dxWorld: number, viewportWidth: number, viewportHeight: number, batchCount: number): void {
+  panWorldDelta(dxWorld: number, viewportWidth: number, viewportHeight: number, gridCols: number): void {
     const scale = this.getEffectiveScale(viewportHeight);
     const worldSpan = viewportWidth / scale;
-    const minX = this.getMinWorldX(batchCount);
+    const minX = this.getMinWorldX(gridCols);
     const maxX = Math.max(minX, BATTLEFIELD_MAX_X - worldSpan);
     this.targetX = Math.max(minX, Math.min(maxX, this.targetX + dxWorld));
     this.x = this.targetX;
   }
 
-  panScreenDelta(dxScreen: number, viewportWidth: number, viewportHeight: number, batchCount: number): void {
+  panScreenDelta(dxScreen: number, viewportWidth: number, viewportHeight: number, gridCols: number): void {
     const scale = this.getEffectiveScale(viewportHeight);
-    this.panWorldDelta(dxScreen / scale, viewportWidth, viewportHeight, batchCount);
+    this.panWorldDelta(dxScreen / scale, viewportWidth, viewportHeight, gridCols);
   }
 
-  panBy(dxScreen: number, viewportWidth: number, viewportHeight: number, batchCount: number): void {
-    this.panScreenDelta(dxScreen, viewportWidth, viewportHeight, batchCount);
+  panBy(dxScreen: number, viewportWidth: number, viewportHeight: number, gridCols: number): void {
+    this.panScreenDelta(dxScreen, viewportWidth, viewportHeight, gridCols);
   }
 
   setPanVelocity(vxScreenPxPerSec: number, viewportHeight: number): void {
@@ -70,7 +70,7 @@ export class CameraController {
     anchorScreenX: number,
     viewportWidth: number,
     viewportHeight: number,
-    batchCount: number
+    gridCols: number
   ): void {
     if (!Number.isFinite(scaleRatio) || scaleRatio <= 0) return;
     this.panVelocityX = 0;
@@ -84,7 +84,7 @@ export class CameraController {
 
     const newScale = this.getEffectiveScale(viewportHeight, nextZoom);
     const worldSpan = viewportWidth / newScale;
-    const minX = this.getMinWorldX(batchCount);
+    const minX = this.getMinWorldX(gridCols);
     const maxX = Math.max(minX, BATTLEFIELD_MAX_X - worldSpan);
     const newX = anchorWorldX - anchorScreenX / newScale;
     this.targetX = Math.max(minX, Math.min(maxX, newX));
@@ -101,13 +101,13 @@ export class CameraController {
     normX: number,
     viewportWidth: number,
     viewportHeight: number,
-    batchCount: number
+    gridCols: number
   ): void {
     this.panVelocityX = 0;
     const worldCenter = normX * BATTLEFIELD_MAX_X;
     const scale = this.getEffectiveScale(viewportHeight);
     const worldSpan = viewportWidth / scale;
-    const minX = this.getMinWorldX(batchCount);
+    const minX = this.getMinWorldX(gridCols);
     const maxX = Math.max(minX, BATTLEFIELD_MAX_X - worldSpan);
     this.targetX = Math.max(minX, Math.min(maxX, worldCenter - worldSpan * 0.5));
     this.x = this.targetX;
@@ -117,7 +117,7 @@ export class CameraController {
     dt: number,
     viewportWidth: number,
     viewportHeight: number,
-    batchCount: number,
+    gridCols: number,
     options: {
       isBattle: boolean;
       autoFocus: boolean;
@@ -154,7 +154,7 @@ export class CameraController {
 
     const effectiveZoom = baseScale * this.zoom;
     const worldSpan = viewportWidth / effectiveZoom;
-    const minX = this.getMinWorldX(batchCount);
+    const minX = this.getMinWorldX(gridCols);
     const maxX = Math.max(minX, BATTLEFIELD_MAX_X - worldSpan);
     this.targetX = Math.max(minX, Math.min(maxX, this.targetX));
 

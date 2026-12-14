@@ -19,6 +19,20 @@ export function mergePair(a: PlacedUnit, b: PlacedUnit): PlacedUnit {
   };
 }
 
+export interface StarDisplay {
+  count: number; // 1..5
+  tier: 1 | 2 | 3 | 4; // 1=gold (1.1..1.4), 2=cyan (2.0..2.4), 3=purple (3.0..3.4), 4=crimson/prismatic (4.0+)
+}
+
+export function getStarDisplay(major: number, stars: number): StarDisplay | null {
+  if (major <= 1 && stars <= 0) return null;
+  if (major <= 1) {
+    return { count: Math.max(1, Math.min(4, stars)), tier: 1 };
+  }
+  const tier = Math.min(4, major) as 2 | 3 | 4;
+  return { count: Math.max(1, Math.min(5, stars + 1)), tier };
+}
+
 export function formatTier(u: Pick<PlacedUnit, 'major' | 'stars'>): string {
   return `${u.major}.${u.stars}`;
 }

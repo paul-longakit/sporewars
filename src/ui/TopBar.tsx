@@ -293,7 +293,11 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
                       whiteSpace: 'nowrap',
                     }}
                   >
-                    {isPhone ? `${hud.nextBatchTimer.toFixed(0)}s` : `NEXT ${hud.nextBatchTimer.toFixed(1)}s`}
+                    {hud.aliveMushrooms >= 100 && hud.nextBatchTimer <= 0.05
+                      ? 'CAP'
+                      : isPhone
+                      ? `${hud.nextBatchTimer.toFixed(0)}s`
+                      : `COL ${hud.nextBatchTimer.toFixed(1)}s`}
                   </span>
                 )}
                 <span

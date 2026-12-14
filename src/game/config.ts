@@ -1,4 +1,4 @@
-import type { BatchGrid, EnemyKind, UnitKind } from './types';
+import type { EnemyKind, UnitKind } from './types';
 
 export const WORLD_HEIGHT = 720;
 export const PLAY_TOP_Y = 120;
@@ -9,12 +9,15 @@ export const BATTLEFIELD_MIN_X = 210;
 export const BATTLEFIELD_MAX_X = 2250;
 export const FORTRESS_MAX_HP = 500;
 
-export const BASE_DEPLOY_INTERVAL = 10;
-export const DEPLOY_INTERVAL_REDUCTION_PER_LVL = 0.8;
-export const MIN_DEPLOY_INTERVAL = 4.0;
+export const BASE_DEPLOY_INTERVAL = 3.0;
+export const DEPLOY_INTERVAL_REDUCTION_PER_LVL = 0.2;
+export const MIN_DEPLOY_INTERVAL = 1.0;
 
-export const MAX_BATCH_ROWS = 20;
-export const MAX_BATCH_COLS = 10;
+export const MAX_GRID_ROWS = 10;
+export const MAX_BATCH_ROWS = MAX_GRID_ROWS;
+
+export const MAX_ACTIVE_MUSHROOMS = 100;
+export const MAX_ACTIVE_BUGS = 100;
 
 export interface UnitStats {
   kind: UnitKind;
@@ -226,10 +229,14 @@ export function getWallArcherY(index: number, count: number, maxRows = 5): numbe
   return centerY - rampartSpanWorld + (2 * rampartSpanWorld * (index + 0.5)) / Math.max(1, count);
 }
 
-export function canUnlockNextBatch(batches: BatchGrid[]): boolean {
-  if (batches.length === 0) return true;
-  const latest = batches[batches.length - 1];
-  return latest.rows >= MAX_BATCH_ROWS && latest.cols >= MAX_BATCH_COLS;
+export function getExpandRowsCost(currentRows: number): number {
+  return Math.round(25 + (currentRows - 5) * 18);
+}
+
+export function getExpandColsCost(currentCols: number): number {
+  return Math.round(
+    35 + (currentCols - 4) * 20 + Math.pow(Math.max(0, currentCols - 8), 1.4) * 8
+  );
 }
 
 export function computeDamage(
@@ -270,17 +277,7 @@ export function getTowerMageCost(currentCount: number): number {
   );
 }
 
-export function getBatchUnlockCost(currentBatchCount: number): number {
-  return Math.round(80 * Math.pow(1.65, Math.max(0, currentBatchCount - 1)));
-}
 
-export function getExpandRowsCost(currentRows: number): number {
-  return Math.round(25 + (currentRows - 5) * 12);
-}
-
-export function getExpandColsCost(currentCols: number): number {
-  return Math.round(35 + (currentCols - 4) * 20);
-}
 
 export interface EntityAnimProfile {
   breathRate: number;

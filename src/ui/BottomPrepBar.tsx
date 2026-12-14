@@ -15,9 +15,6 @@ interface BottomPrepBarProps {
   spirits: number;
   coins: number;
   totalPlacedUnits: number;
-  batchCount: number;
-  selectedBatchIdx: number;
-  onFocusBatch: (idx: number) => void;
   onSelectTool: (tool: PrepTool) => void;
   onSelectMode: (mode: SelectionMode) => void;
   onMerge: () => void;
@@ -67,9 +64,6 @@ export const BottomPrepBar: React.FC<BottomPrepBarProps> = React.memo(({
   spirits,
   coins,
   totalPlacedUnits,
-  batchCount,
-  selectedBatchIdx,
-  onFocusBatch,
   onSelectTool,
   onSelectMode,
   onMerge,
@@ -367,26 +361,8 @@ export const BottomPrepBar: React.FC<BottomPrepBarProps> = React.memo(({
         </div>
       </div>
 
-      {/* CENTER ISLAND: BATCH SWITCHER + PLACEMENT MODE + MERGE */}
+      {/* CENTER ISLAND: PLACEMENT MODE + MERGE */}
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
-        {batchCount > 1 && (
-          <div className="wl-island" style={{ padding: '3px 7px', borderRadius: 999, gap: 4 }}>
-            {Array.from({ length: batchCount }, (_, i) => (
-              <button
-                key={i}
-                className={`wl-btn ${selectedBatchIdx === i ? 'wl-btn-amber' : 'wl-btn-parchment'}`}
-                style={{ minHeight: 24, padding: '2px 8px', fontSize: 11 }}
-                onClick={() => {
-                  soundEngine.play('ui_confirm');
-                  onFocusBatch(i);
-                }}
-              >
-                {isPhone ? `B${i + 1}` : `Batch ${i + 1}`}
-              </button>
-            ))}
-          </div>
-        )}
-
         <div className="wl-island" style={{ gap: isPhone ? 4 : 5 }}>
           {isPhone || layoutMode === 'compact' ? (
             <button
@@ -422,7 +398,7 @@ export const BottomPrepBar: React.FC<BottomPrepBarProps> = React.memo(({
             className={`wl-btn ${mergeableCount > 0 ? 'wl-btn-violet' : 'wl-btn-stone'}`}
             onClick={onMerge}
             disabled={mergeableCount === 0}
-            title="Merge identical units (1.0 -> 1.5 -> 2.0)"
+            title="Merge identical units to upgrade their Star Tier"
             style={{ minHeight: isPhone ? 34 : 32, padding: isPhone ? '4px 9px' : '4px 10px', fontSize: isPhone ? 11.5 : 12 }}
           >
             <UpgradeIconSvg kind="star" size={14} />
